@@ -8,8 +8,9 @@ if errorlevel 1 (
   exit /b 1
 )
 if not exist .env (
-  copy .env.example .env >nul
-  echo Created .env from .env.example. No API keys yet, so the AI judges are off.
+  copy env.example .env >nul
+  echo Created .env from env.example. No API keys yet, so the AI judges are off.
+  echo To add keys run: notepad .env   then restart.
 )
 echo Open http://localhost:5180   (close this window to stop)
 node --env-file=.env server.mjs

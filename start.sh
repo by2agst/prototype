@@ -8,8 +8,9 @@ major=$(node -p "process.versions.node.split('.')[0]")
 [ "$major" -ge 18 ] || { echo "Node $major is too old. Install Node 18 or newer."; exit 1; }
 
 if [ ! -f .env ]; then
-  cp .env.example .env
-  echo "Created .env from .env.example. No API keys yet, so the AI judges are off. Edit .env and restart to add keys."
+  cp env.example .env
+  echo "Created .env from env.example. No API keys yet, so the AI judges are off."
+  echo "To add keys: open -e .env (macOS) or edit .env in a text editor (Finder hides it: Cmd+Shift+. shows it), then restart."
 fi
 
 echo "Open http://localhost:${PORT:-5180}   (Ctrl+C to stop)"
