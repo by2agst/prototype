@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Nura Quran Lab</title>
+<link rel="stylesheet" href="fonts/fonts.css">
+<style>
+  :root { --red:#E30613; --ink:#141414; --ink2:#5B5B60; --line:#E5E5E7; --bg2:#F3F3F4; --soft:#FDECEC; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.4 system-ui, sans-serif; color:var(--ink); background:#FAFAFA; }
+  main { max-width:480px; margin:0 auto; padding:16px; }
+  nav { display:flex; gap:8px; margin-bottom:16px; }
+  nav button { flex:1; padding:10px; border-radius:999px; border:1.5px solid var(--line); background:#fff; font-weight:700; }
+  nav button.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .card { background:#fff; border:1.5px solid var(--line); border-radius:20px; padding:16px; margin-bottom:12px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; }
+  .pill { padding:8px 14px; border-radius:999px; border:1.5px solid var(--line); background:#fff; font-weight:700; font-size:15px; }
+  .pill.on { background:var(--ink); color:#fff; }
+  .big { font-size:96px; line-height:1.9; padding-bottom:14px; text-align:center; font-family:'Amiri','Noto Naskh Arabic','Geeza Pro',serif; }
+  .btn { width:100%; padding:14px 22px; border-radius:999px; border:0; background:var(--red); color:#fff; font-weight:700; font-size:16px; margin-top:8px; }
+  .btn.sec { background:#fff; color:var(--ink); border:1.5px solid var(--line); }
+  .btn:disabled { opacity:.5; }
+  canvas { width:100%; aspect-ratio:1; border:1.5px solid var(--line); border-radius:20px; background:#fff; touch-action:none; display:block; }
+  .res { border-radius:16px; padding:14px; margin-top:12px; font-weight:700; }
+  .pass { background:#E8F6EC; } .almost { background:#FFF4DB; } .not_sure { background:var(--bg2); } .try_again { background:var(--soft); }
+  small, .muted { color:var(--ink2); font-size:13px; }
+  table { border-collapse:collapse; width:100%; font-size:14px; }
+  td, th { border-bottom:1px solid var(--line); padding:6px 4px; text-align:left; }
+  audio { width:100%; } img.att { width:100%; border:1px solid var(--line); border-radius:12px; }
+  .warn { background:var(--soft); border-radius:12px; padding:10px; font-size:13px; margin-bottom:12px; }
+  .hide { display:none; }
+  svg.ex { width:100%; max-width:260px; aspect-ratio:1; display:block; margin:0 auto; background:#FAFAFA; border-radius:20px; border:1.5px solid var(--line); }
+  .ex path { fill:none; stroke-linecap:round; stroke-linejoin:round; }
+  .ex .ghost { stroke:#E5E5E7; stroke-width:6; }
+  .ex .draw { stroke:#141414; stroke-width:4.5; stroke-dasharray:1; stroke-dashoffset:1; animation:draw 1.8s ease-in-out .3s forwards; }
+  .ex .dotc { fill:var(--red); opacity:0; animation:pop .3s forwards; }
+  .ex .mark { opacity:0; animation:pop .3s forwards; }
+  .ex .startc { fill:var(--red); } .ex .startn { fill:#fff; font:700 6px system-ui; text-anchor:middle; }
+  @keyframes draw { to { stroke-dashoffset:0; } }
+  @keyframes pop { to { opacity:1; } }
+  /* Telusuri (trace) screen: same look as doc/hijaiyah_guide_latihan_menulis_huruf_arab.html (Inter, Noto Naskh Arabic, stone palette) */
+  body.tr-page { background:#f3f3f1; }
+  .tr-shell { font-family:'Inter',system-ui,sans-serif; background:#fff; border:1px solid rgba(231,229,228,.9); border-radius:28px; padding:16px; box-shadow:0 6px 30px rgba(0,0,0,.05); display:flex; flex-direction:column; align-items:center; color:#1c1917; }
+  @media (min-width:640px) { .tr-shell { padding:24px; } }
+  .tr-head { width:100%; display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:12px; padding:0 4px; }
+  .tr-head h1 { margin:0; font-size:16px; font-weight:700; letter-spacing:-.01em; display:flex; align-items:center; gap:6px; color:#292524; }
+  .tr-head p { margin:2px 0 0; font-size:12px; color:#78716c; line-height:1.4; }
+  .badge { font-size:12px; font-weight:600; padding:4px 10px; border-radius:999px; background:#f5f5f4; border:1px solid #e7e5e4; color:#44403c; white-space:nowrap; text-align:center; }
+  .badge.red { font-size:11px; padding:2px 8px; background:#fef2f2; color:#dc2626; border-color:#fee2e2; }
+  .tr-wrap { position:relative; width:100%; max-width:360px; aspect-ratio:1; margin:0 auto; border:2px solid rgba(231,229,228,.9); border-radius:24px; overflow:hidden; background:#fff; box-shadow:inset 0 2px 4px rgba(0,0,0,.05); transition:border-color .2s; }
+  .tr-wrap.flash { border-color:#f87171; }
+  .tr-wrap canvas { position:absolute; inset:0; width:100%; height:100%; border:0; border-radius:0; aspect-ratio:auto; cursor:crosshair; background:transparent; }
+  .tr-grid { position:absolute; inset:0; opacity:.85; pointer-events:none; z-index:0; }
+  .tr-wrap.over .tr-grid { z-index:1; }
+  .tr-wrap .tr-float, .tr-wrap .tr-banner { z-index:2; }
+  .tr-grid::before, .tr-grid::after { content:''; position:absolute; }
+  .tr-grid::before { left:24px; right:24px; top:50%; border-top:1.5px dashed #cfcac4; }
+  .tr-grid::after { top:24px; bottom:24px; left:50%; border-left:1.5px dashed #cfcac4; }
+  .tr-float { position:absolute; top:12px; left:12px; right:12px; display:flex; justify-content:space-between; align-items:center; pointer-events:none; }
+  .tr-float > * { pointer-events:auto; }
+  .tr-float span { display:flex; gap:6px; }
+  .chip { display:inline-flex; align-items:center; gap:6px; padding:6px 12px; border-radius:999px; border:1px solid #e7e5e4; background:rgba(255,255,255,.95); font:600 12px 'Inter',system-ui,sans-serif; color:#44403c; box-shadow:0 1px 2px rgba(0,0,0,.05); }
+  .chip svg { width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; }
+  .chip:active { transform:scale(.95); } .chip.go { background:#059669; color:#fff; border-color:#059669; border-radius:12px; padding:8px 14px; font-weight:700; }
+  .tr-banner { position:absolute; left:12px; right:12px; bottom:12px; background:rgba(255,255,255,.96); border:1px solid #a7f3d0; border-radius:16px; padding:12px; display:flex; justify-content:space-between; align-items:center; gap:8px; box-shadow:0 4px 14px rgba(0,0,0,.1); animation:popIn .35s ease-out; }
+  .tr-banner.hide { display:none; } .tr-banner b { font-size:12px; color:#292524; } .tr-banner small { font-size:11px; color:#78716c; }
+  .tr-status { width:100%; text-align:center; margin:10px 0 14px; font-size:13px; font-weight:500; color:#57534e; }
+  .tr-status .sep { margin:0 4px; color:#a8a29e; }
+  .tr-msg { width:100%; text-align:center; font-size:13px; font-weight:700; color:#dc2626; margin:-6px 0 12px; }
+  .tr-msg:empty { display:none; }
+  .lnk { background:none; border:0; padding:0; font:inherit; font-weight:600; text-decoration:underline; text-decoration-color:#a8a29e; text-underline-offset:2px; color:inherit; }
+  .tr-letter { width:100%; display:grid; grid-template-columns:1fr 1fr; border:2px solid rgba(231,229,228,.9); border-radius:20px; overflow:hidden; margin:20px 0 16px; }
+  .tr-letter > div { display:flex; flex-direction:column; align-items:center; justify-content:center; padding:12px 16px; }
+  .tr-letter > div:first-child { background:rgba(250,250,249,.4); border-right:1px solid #e7e5e4; }
+  .tr-ar { font:700 36px/1 'Noto Naskh Arabic','Amiri',serif; color:#dc2626; } .tr-name { font-size:20px; font-weight:800; letter-spacing:-.01em; color:#1c1917; }
+  @media (min-width:640px) { .tr-ar { font-size:48px; } .tr-name { font-size:24px; } }
+  .tr-letter small { font-size:11px; color:#a8a29e; margin-top:2px; }
+  .tr-pick { width:100%; display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; padding:0 2px; }
+  .tr-pick span { font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.06em; color:#a8a29e; }
+  .tr-pick label { display:inline-flex; align-items:center; gap:6px; font-size:11px; color:#78716c; }
+  .tr-letters { width:100%; display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:6px; }
+  .tr-l { aspect-ratio:1; border-radius:14px; border:1px solid rgba(231,229,228,.9); background:#fff; font:400 24px 'Noto Naskh Arabic','Amiri',serif; color:#292524; position:relative; display:flex; align-items:center; justify-content:center; padding:0; }
+  .tr-l.cur { border:2.5px solid #dc2626; background:rgba(254,242,242,.4); font-weight:700; color:#1c1917; }
+  .tr-l.ok { border-color:#6ee7b7; background:rgba(236,253,245,.6); color:#064e3b; }
+  .tr-l.ok::after { content:''; position:absolute; top:4px; right:4px; width:8px; height:8px; border-radius:50%; background:#10b981; }
+  .tr-l.cur.ok::after { display:none; }
+  .tr-big { font:700 150px/1.6 'Noto Naskh Arabic','Amiri',serif; color:#1c1917; position:relative; z-index:0; }
+  .tr-btn { width:100%; max-width:360px; padding:14px; border:0; border-radius:16px; background:#dc2626; color:#fff; font:700 15px 'Inter',system-ui,sans-serif; margin-top:6px; }
+  .tr-btn:disabled { opacity:.5; } .tr-btn:active { transform:scale(.98); }
+  .tr-note { display:block; text-align:center; font-size:12px; color:#78716c; margin:0 0 8px; max-width:360px; }
+  .tr-ex { width:100%; max-width:360px; border:1px solid #e7e5e4; border-radius:20px; padding:10px; margin-top:10px; text-align:center; font-size:13px; }
+  .tr-shell .res { max-width:360px; margin-top:10px; }
+  .tr-shell #body { margin-bottom:4px; }
+  .tr-shell #play { width:100%; max-width:360px; text-align:center; } .tr-shell #play audio { width:100%; height:44px; margin-top:4px; }
+  @keyframes gentleShake { 0%,100% { transform:translateX(0); } 20% { transform:translateX(-7px); } 40% { transform:translateX(7px); } 60% { transform:translateX(-5px); } 80% { transform:translateX(5px); } }
+  .shake { animation:gentleShake .36s cubic-bezier(.36,.07,.19,.97) both; }
+  @keyframes popIn { 0% { transform:scale(.85); opacity:0; } 70% { transform:scale(1.04); opacity:1; } 100% { transform:scale(1); opacity:1; } }
+  /* loading feedback (see track() in app.js) */
+  button.loading { position:relative; opacity:.65; pointer-events:none; }
+  button.loading::after { content:''; position:absolute; right:12px; top:50%; width:14px; height:14px; margin-top:-7px; border-radius:50%; border:2.5px solid currentColor; border-right-color:transparent; animation:spin .7s linear infinite; }
+  .tr-btn.loading::after, .chip.loading::after { right:10px; }
+  body.busy::before { content:''; position:fixed; top:0; left:0; right:0; height:3px; z-index:99; background:linear-gradient(90deg,transparent,#dc2626,transparent); background-size:50% 100%; background-repeat:no-repeat; animation:slide 1s ease-in-out infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  @keyframes slide { from { background-position:-50% 0; } to { background-position:150% 0; } }
+  #langSwitch { display:flex; justify-content:flex-end; gap:4px; margin:-8px 0 12px; }
+  #langSwitch button { padding:4px 12px; border-radius:999px; border:1.5px solid var(--line); background:#fff; font:700 12px 'Inter',system-ui,sans-serif; color:#57534e; }
+  #langSwitch button.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+</style>
+</head>
+<body>
+<main>
+  <nav>
+    <button data-tab="child" class="on" data-i18n="nav.child">Anak</button>
+    <button data-tab="teacher" data-i18n="nav.teacher">Guru</button>
+    <button data-tab="metrics" data-i18n="nav.metrics">Metrik</button>
+  </nav>
+  <div id="langSwitch" role="group" aria-label="Language"><button data-lang="id">ID</button><button data-lang="en">EN</button></div>
+  <div id="app"></div>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>
