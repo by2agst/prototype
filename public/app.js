@@ -1,6 +1,7 @@
 // Nura Quran Lab frontend: child screens (voice + writing), teacher labelling, metrics.
 import { EXAMPLES, exampleSvg } from './examples.js';
 import { mountTrace, ICON, headerHtml, letterCardHtml, pickerHtml } from './traceui.js';
+import { mountWord } from './wordui.js';
 import { t, tm, getLang, setLang, isLang } from './i18n.js';
 import { traceCommentText } from './trace.js';
 const $ = (s, r = document) => r.querySelector(s);
@@ -52,7 +53,7 @@ async function render() {
 // ---------- Child ----------
 function renderChild() {
   const L = cfg.letters[state.letter];
-  const trace = state.mode === 'trace';
+  const trace = state.mode === 'trace' || state.mode === 'word'; // both render into #trace
   document.body.classList.add('tr-page');
   const testerCard = `<div class="card">
       <small>${t('child.who')}</small>
@@ -61,6 +62,7 @@ function renderChild() {
         <button class="pill ${state.mode === 'voice' ? 'on' : ''}" data-m="voice">${t('mode.voice')}</button>
         <button class="pill ${state.mode === 'writing' ? 'on' : ''}" data-m="writing">${t('mode.writing')}</button>
         <button class="pill ${state.mode === 'trace' ? 'on' : ''}" data-m="trace">${t('mode.trace')}</button>
+        <button class="pill ${state.mode === 'word' ? 'on' : ''}" data-m="word">${t('mode.word')}</button>
       </div>
     </div>`;
   const note = `<div class="warn" style="margin-top:12px">${t('note.prototype')} <br>${t('note.judges', { writing: `<b>${cfg.writingJudges.join(' + ')}</b>`, voice: `<b>${cfg.voiceJudges.join(' + ') || 'none'}</b>` })}${cfg.voiceJudges.length ? '' : t('note.novoice')}.
@@ -73,7 +75,7 @@ function renderChild() {
     </main>`) + note;
   $('#who').onchange = (e) => { state.who = e.target.value.trim(); localStorage.setItem('who', state.who); };
   $('#modes').onclick = (e) => { if (e.target.dataset.m) { state.mode = e.target.dataset.m; renderChild(); } };
-  if (trace) return mountTrace($('#trace'), cfg, { state, api, playExample, rerender: renderChild });
+  if (trace) return (state.mode === 'word' ? mountWord : mountTrace)($('#trace'), cfg, { state, api, playExample, rerender: renderChild });
   $('#trLetters').onclick = (e) => { const k = e.target.closest('[data-l]')?.dataset.l; if (k) { state.letter = k; renderChild(); playExample(k); } }; // tapping a letter plays its sound
   (state.mode === 'voice' ? voiceUI : writingUI)($('#body'), L);
 }
@@ -282,7 +284,7 @@ async function renderTeacher() {
     </div>` +
     all.map((a) => `<div class="card" data-id="${a.id}">
       <input type="checkbox" data-sel style="width:20px;height:20px;vertical-align:middle">
-      <b>${cfg.letters[a.letter].ar} ${a.letter}</b> <small>${t(`teacher.kind.${a.kind}`)} · ${a.who || '-'} · ${dateText(a.at)}</small>
+      <b>${a.word ? `${a.word.ar} ${a.word.id}` : `${cfg.letters[a.letter].ar} ${a.letter}`}</b> <small>${t(`teacher.kind.${a.kind}`)} · ${a.who || '-'} · ${dateText(a.at)}</small>
       ${a.kind === 'voice' ? `<audio controls src="/data/audio/${a.id}.wav"></audio>` : `<img class="att" src="/data/img/${a.id}.png">`}
       <div class="row" style="margin-top:8px">
         ${['correct', 'almost', 'wrong'].map((k) => `<button class="pill ${a.label === k ? 'on' : ''}" data-label="${k}">${t(`label.${k}`)}</button>`).join('')}
@@ -349,6 +351,7 @@ async function renderMetrics() {
       all.filter((a) => a.judges?.some((j) => j.id === id)).map((a) => ({ ...a, ...a.judges.find((j) => j.id === id) })))).join('')}
     ${line(t('metrics.row.writing'), all.filter((a) => a.kind === 'writing'))}
     ${line(t('metrics.row.trace'), all.filter((a) => a.kind === 'trace'))}
+    ${line(t('metrics.row.word'), all.filter((a) => a.kind === 'word'))}
     ${Object.keys(cfg.letters).map((k) => line(k, all.filter((a) => a.kind !== 'trace' && a.letter === k))).join('')}</table></div>
     <div class="card"><b>${t('metrics.confusion')}</b><table><tr><th>${t('metrics.confusion.corner')}</th><th>${t('label.correct')}</th><th>${t('label.almost')}</th><th>${t('label.wrong')}</th></tr>${confusion}</table></div>
     <div class="card"><b>${t('metrics.score.title')}</b><br><small>${t('metrics.score.help')}</small>

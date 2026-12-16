@@ -8,7 +8,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const SVGNS = 'http://www.w3.org/2000/svg';
 
 let audioCtx, offResize;
-function tone(type) { // small synthesized sounds, no files. Mistake sound is soft on purpose (no buzzer for a child).
+export function tone(type) { // small synthesized sounds, no files. Mistake sound is soft on purpose (no buzzer for a child).
   try {
     audioCtx ||= new (window.AudioContext || window.webkitAudioContext)();
     const o = audioCtx.createOscillator(), g = audioCtx.createGain(), t = audioCtx.currentTime;
@@ -23,7 +23,7 @@ function tone(type) { // small synthesized sounds, no files. Mistake sound is so
 
 // Samples the SVG path of each segment into px points. Uses a hidden <svg> so it also works in Safari.
 let sampler;
-function sampleSegments(letter, size) {
+export function sampleSegments(letter, size) {
   if (!sampler) {
     const svg = document.createElementNS(SVGNS, 'svg');
     svg.setAttribute('width', '0'); svg.setAttribute('height', '0'); svg.style.position = 'absolute';

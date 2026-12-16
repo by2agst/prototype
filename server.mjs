@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { judgeWriting, LETTERS } from './public/rules.js';
+import { WORDS, wordAr } from './public/words.js';
 import { msg, isLang, DEFAULT_LANG } from './public/i18n.js';
 
 // Hints are stored as language-neutral messages {key, vars} and translated in the browser. Only the coach comment (written by Gemini) is language-specific.
@@ -213,16 +214,17 @@ http.createServer(async (req, res) => {
 
     if (req.method === 'POST' && p === '/api/attempt') {
       const b = JSON.parse(await readBody(req));
-      if (!LETTERS[b.letter] || !['voice', 'writing', 'trace'].includes(b.kind)) return json(res, 400, { error: 'bad letter or kind' });
+      const wordDef = b.kind === 'word' ? WORDS.find((w) => w.id === b.word) : null; // Kata mode: same rules as trace, the "letter" is a word
+      if (b.kind === 'word' ? !wordDef : (!LETTERS[b.letter] || !['voice', 'writing', 'trace'].includes(b.kind))) return json(res, 400, { error: 'bad letter or kind' });
       const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
       const t0 = Date.now();
       let result;
-      const row = { id, at: new Date().toISOString(), kind: b.kind, letter: b.letter, device: String(b.device || '').slice(0, 200), who: String(b.who || '').slice(0, 40) };
+      const row = { id, at: new Date().toISOString(), kind: b.kind, letter: wordDef ? wordDef.letters.join('+') : b.letter, ...(wordDef && { word: { id: wordDef.id, ar: wordAr(LETTERS, wordDef) } }), device: String(b.device || '').slice(0, 200), who: String(b.who || '').slice(0, 40) };
       if (b.kind === 'voice') {
         fs.writeFileSync(path.join(DATA, 'audio', `${id}.wav`), Buffer.from(b.wav, 'base64'));
         row.quality = b.quality;
         result = await judgeVoice(b.wav, b.letter);
-      } else if (b.kind === 'trace') {
+      } else if (b.kind === 'trace' || b.kind === 'word') {
         // Trace mode is a closed task on a template: no AI call. The client sends its own deterministic 0-10 score (teachers/parents only).
         fs.writeFileSync(path.join(DATA, 'img', `${id}.png`), Buffer.from(b.png.split(',')[1], 'base64'));
         row.strokes = b.strokes;
@@ -241,7 +243,7 @@ http.createServer(async (req, res) => {
       all.push(row);
       save(all);
       json(res, 200, { id, verdict: row.verdict, hint: row.hint, reasons: row.reasons }); // child gets no score
-      if (b.kind === 'trace') return;
+      if (b.kind === 'trace' || b.kind === 'word') return;
       const media = b.kind === 'voice' ? { inlineData: { mimeType: 'audio/wav', data: b.wav } } : { inlineData: { mimeType: 'image/png', data: b.png.split(',')[1] } };
       coach(b.kind, b.letter, media, result, isLang(b.lang) ? b.lang : DEFAULT_LANG).catch((e) => ({ error: e.message })).then((c) => {
         if (!c) return;

@@ -12,7 +12,7 @@ You need **Node.js 18 or newer** (https://nodejs.org, the LTS version). There is
    - Windows: double-click `start.bat` (needs Node 20.6+ to read `.env`)
    - any system: `node server.mjs`
 3. Open **http://localhost:5180** in Chrome.
-4. Use the `ID | EN` buttons for the language. Choose **Telusuri** (trace), **Tulis** (write) or **Ucapkan** (say it), then tap a letter.
+4. Use the `ID | EN` buttons for the language. Choose **Telusuri** (trace), **Tulis** (write), **Ucapkan** (say it) or **Kata** (trace a whole word), then tap a letter or word.
 
 That is enough to try **Telusuri**, which needs no AI and no keys. Tulis and Ucapkan work in a reduced way without keys (below).
 
@@ -94,7 +94,7 @@ Things to know:
 
 ## Using it
 
-- **Child tab**: three modes. Tapping a letter in the grid plays its sound. The sound is a browser machine voice (TTS) unless you put a real recording at `public/examples/<letter>.mp3` (for example `ba.mp3`); machine Arabic is not a valid reference for makhraj.
+- **Child tab**: four modes. Tapping a letter in the grid plays its sound. The sound is a browser machine voice (TTS) unless you put a real recording at `public/examples/<letter>.mp3` (for example `ba.mp3`); machine Arabic is not a valid reference for makhraj.
 - **Teacher tab**: every attempt with its image or audio, the AI verdict and score, and buttons Correct / Almost / Wrong. Label first, then compare. There are delete buttons, including bulk delete.
 - **Metrics tab**: false accept (AI says pass, teacher says wrong, the most dangerous error), not-sure rate, agreement, a confusion table and AI score vs teacher label. These numbers mean nothing until a teacher has labelled attempts.
 - Saved data is in `data/` (`attempts.json`, `audio/*.wav`, `img/*.png`). Delete the folder to reset.
@@ -130,7 +130,7 @@ The microphone works only on `localhost` or HTTPS. On the same computer that is 
 ## For the person who builds the zip
 
 - `./make-zip.sh` writes `dist/nura-quran-lab-<date>.zip` (top folder `nura-quran-lab/`). It leaves out `.env`, `data/`, `.git`, `node_modules` and `dist`, and fails if the staged files contain a key-looking string.
-- `node check.mjs` runs the logic tests (rules, trace scoring, i18n keys). `node e2e-trace.cjs <empty folder>` is a browser test of Telusuri (needs `playwright-core` and Chrome; set `PLAYWRIGHT_CORE` to its path).
+- `node check.mjs` runs the logic tests (rules, trace scoring, i18n keys). `node e2e-trace.cjs <empty folder>` and `node e2e-word.cjs <empty folder>` are browser tests of Telusuri and Kata (needs `playwright-core` and Chrome; set `PLAYWRIGHT_CORE` to its path).
 - Plan and reasoning: `PLAN.md`.
 
 ## Telusuri (trace) mode (15 Dec 2026)
@@ -140,6 +140,15 @@ The microphone works only on `localhost` or HTTPS. On the same computer that is 
 - A deterministic 0-10 score is stored with the attempt (`kind: trace`) and shown only in the Guru tab. It is computed from the line the child actually drew (`strokeQuality` in `public/trace.js`): average drift from the template, smoothness (tremble/zigzag), extra path length (scribbling), start/end accuracy, minus 1 per retry (max 3). The saved image is the template in cream plus the child's real line, with rejected tries in thin red; rejected strokes are stored as `rejected`. All scales are guesses, uncalibrated.
 - The guide file's tolerance (15.5% of canvas) accepted a stroke that stopped 20% early, so `TRACE_TOL` in `public/trace.js` is tighter (12%). Both are guesses: calibrate with real traces.
 - Tests: `node check.mjs` (logic) and `node e2e-trace.cjs <empty folder>` (browser: all 28 letters traced exactly along their template must complete).
+
+## Kata (word) mode (16 Dec 2026)
+- Fourth mode: trace a whole word, letter by letter, right to left, on one wide canvas. Code is separate (`public/words.js`, `public/wordui.js`); the letter modes are unchanged. Server side, `kind: 'word'` is handled like `trace` (no AI, deterministic 0-10 score for the Guru tab only), and the Guru tab shows the word instead of a letter.
+- Six words: رد (rad), زر (zar), ود (wud), دار (dar), ورد (ward), زاد (zad). They only use letters that never join the next letter (alif, dal, dzal, ra, zay, waw), so every letter keeps its stand-alone shape and the stroke data in `examples.js` is valid. Words with joining letters (most of Arabic) need new stroke data for the initial, medial and final forms of each letter and are not built. `node check.mjs` fails if a word uses a joining letter.
+- This is drawing letters side by side in the right order, not yet writing real connected Arabic. Do not present it as "learning to write words" beyond these six.
+- Meanings in `locales.js` (`word.m.*`) are drafts: a Quran teacher must confirm the word list and meanings. No harakat.
+- The glyphs are smaller than in Telusuri (the canvas is shorter), so an exact trace scores 8-9 here and 10 there. Do not compare scores across the two modes. The tolerances are the same guesses as in Telusuri.
+- The Sound button plays `public/examples/word-<id>.mp3` if it exists (for example `word-dar.mp3`), otherwise the browser's machine voice.
+- Test: `node e2e-word.cjs <empty folder>` (all six words traced exactly must complete and be stored).
 
 ## i18n (15 Dec 2026): Indonesian + English
 - Switch with the `ID | EN` buttons under the tabs. The choice is saved in `localStorage` (`lang`); the first visit follows the browser language (English only if the browser is English, otherwise Indonesian).

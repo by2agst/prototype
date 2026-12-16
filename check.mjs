@@ -9,6 +9,8 @@ const baBody = line([[300, 200], [250, 240], [200, 255], [150, 240], [100, 200]]
 
 const v = (strokes, t) => judgeWriting(strokes, t).verdict;
 import { tm } from './public/i18n.js';
+import { WORDS, wordAr } from './public/words.js';
+import { EXAMPLES } from './public/examples.js';
 const hint = (strokes, t) => tm(judgeWriting(strokes, t).hint, 'id');
 
 assert.equal(v([baBody, dot(200, 330)], 'ba'), 'pass');
@@ -156,3 +158,14 @@ assert.match(tm(judgeWriting([baBody], 'ba').hint, 'en'), /dot|Dot/);           
 assert.match(tm('old plain string', 'en'), /old plain string/);                                        // rows saved before i18n
 for (const l of Object.keys(LETTERS)) assert.ok(DICT.id[`tip.${l}`] && DICT.en[`tip.${l}`], `tip for ${l}`);
 console.log('i18n ok');
+
+// Kata (word) mode: only letters that never join the next letter, so the stand-alone stroke data is valid inside a word.
+const NON_JOINING = ['alif', 'dal', 'dzal', 'ra', 'zay', 'waw'];
+assert.equal(new Set(WORDS.map((w) => w.id)).size, WORDS.length, 'word ids must be unique');
+for (const w of WORDS) {
+  assert.ok(w.letters.length >= 2 && w.letters.length <= 4, `${w.id}: 2-4 letters`);
+  for (const k of w.letters) { assert.ok(EXAMPLES[k] && LETTERS[k], `${w.id}: unknown letter ${k}`); assert.ok(NON_JOINING.includes(k), `${w.id}: ${k} joins the next letter, it needs positional stroke data`); }
+  assert.ok(DICT.id[`word.m.${w.id}`] && DICT.en[`word.m.${w.id}`], `${w.id}: meaning missing in id or en`);
+}
+assert.equal(wordAr(LETTERS, WORDS.find((w) => w.id === 'dar')), 'دار');
+console.log('words ok:', WORDS.map((w) => wordAr(LETTERS, w)).join(' '));
