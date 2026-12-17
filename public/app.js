@@ -7,6 +7,7 @@ import { t, tm, getLang, setLang, isLang } from './i18n.js';
 import { traceCommentText } from './trace.js';
 import { voiceStats } from './adult-logic.js';
 import { PAIRS } from './pairs.js';
+import { HARAKAT } from './harakat.js';
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 let cfg;
@@ -62,7 +63,7 @@ function renderChild() {
     document.body.classList.add('tr-page');
     showTrackSwitch('adult');
     app.innerHTML = '<div id="adult"></div>';
-    return mountAdult($('#adult'), cfg, { api, playExample, toWav16k, pickMime, qualityHint });
+    return mountAdult($('#adult'), cfg, { state, api, playExample, toWav16k, pickMime, qualityHint });
   }
   const L = cfg.letters[state.letter];
   const trace = state.mode === 'trace' || state.mode === 'word'; // both render into #trace
@@ -297,7 +298,7 @@ async function renderTeacher() {
     </div>` +
     all.map((a) => `<div class="card" data-id="${a.id}">
       <input type="checkbox" data-sel style="width:20px;height:20px;vertical-align:middle">
-      <b>${a.word ? `${a.word.ar} ${a.word.id}` : `${cfg.letters[a.letter].ar} ${a.letter}`}</b> <small>${t(`teacher.kind.${a.kind}`)}${a.track === 'adult' ? ` · ${t('teacher.track.adult')} ${a.pair}` : ''} · ${a.who || '-'} · ${dateText(a.at)}</small>
+      <b>${a.word ? `${a.word.ar} ${a.word.id}` : `${cfg.letters[a.letter].ar} ${a.letter}`}</b> <small>${t(`teacher.kind.${a.kind}`)}${a.track === 'adult' ? ` · ${t('teacher.track.adult')} ${a.pair || a.harakat || ''}${a.context ? ` · ${a.context}` : ''}` : ''} · ${a.who || '-'} · ${dateText(a.at)}</small>
       ${a.kind === 'voice' ? `<audio controls src="/data/audio/${a.id}.wav"></audio>` : `<img class="att" src="/data/img/${a.id}.png">`}
       <div class="row" style="margin-top:8px">
         ${['correct', 'almost', 'wrong'].map((k) => `<button class="pill ${a.label === k ? 'on' : ''}" data-label="${k}">${t(`label.${k}`)}</button>`).join('')}
@@ -390,8 +391,12 @@ function adultMetrics(list) {
     const s = voiceStats(l);
     return `<tr${sub ? ' style="color:#78716c"' : ''}><td>${sub ? '&nbsp;&nbsp;' : ''}${name}</td><td>${s.n}</td><td>${s.labelled}</td><td>${s.falseAccept}/${s.passes} (${pct(s.falseAccept, s.passes)})</td><td>${s.falseReject}/${s.correct} (${pct(s.falseReject, s.correct)})</td><td>${pct(s.notSure, s.n)}</td><td>${pct(s.agree, s.labelled)}</td><td>${s.rejudged ? `${s.inconsistent}/${s.rejudged}` : '-'}</td><td>${s.ms ?? '-'}</td><td>${s.tokens ?? '-'}</td></tr>`;
   };
+  const hk = list.filter((a) => a.harakat);
   const body = list.length ? PAIRS.map((p) => row(p.letters.map((k) => cfg.letters[k].ar).join(' / '), list.filter((a) => a.pair === p.id), false)
-    + p.letters.map((k) => row(k, list.filter((a) => a.pair === p.id && a.letter === k), true)).join('')).join('') : '';
+    + p.letters.map((k) => row(k, list.filter((a) => a.pair === p.id && a.letter === k), true)).join('')).join('')
+    + HARAKAT.map((h) => row(t(`harakat.name.${h}`), hk.filter((a) => a.harakat === h), false)
+      + [...new Set(hk.filter((a) => a.harakat === h).map((a) => a.letter))].map((k) => row(k, hk.filter((a) => a.harakat === h && a.letter === k), true)).join('')).join('')
+    + row(t('placement.title'), list.filter((a) => a.context === 'placement'), false) : '';
   return `<div class="card"><b>${t('metrics.adult.title')}</b><br><small>${t('metrics.adult.help')}</small>
     ${list.length ? `<table><tr><th></th><th>${t('metrics.col.total')}</th><th>${t('metrics.col.reviewed')}</th><th>False accept</th><th>${t('metrics.col.fr')}</th><th>Not sure</th><th>Agree</th><th>${t('metrics.col.recheck')}</th><th>ms</th><th>${t('metrics.col.tokens')}</th></tr>${body}</table><small>${t('metrics.adult.cost')}</small>` : `<br><small>${t('metrics.adult.empty')}</small>`}</div>`;
 }

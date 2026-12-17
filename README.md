@@ -161,6 +161,15 @@ Built from `doc/2026-12-14/new feature.md`, phase 1 only. Phases 2-4 (harakat 84
 - **Not done from spec section 7**: usage signals (sessions per day, drop-off per menu, longest streak), and one central tolerance config file (that would touch the existing child code).
 - Tests: `node check.mjs` (pairs data, streak, mission, pair status, voice metrics) and `node e2e-adult.cjs <empty folder>` (fake microphone and a FAKE Gemini on :5196, so it tests our wiring, not judge accuracy).
 
+## Mode Dewasa, phase 2 (17 Dec 2026)
+
+- **Harakat**: 28 letters x fathah/kasrah/dammah = 84 items. Tap a letter, record, press "Nilai bacaan". The judge now also checks the vowel (a/i/u), so "bi" for "ba" is not a Pas. A wrong vowel gets the vowel instruction, a wrong letter gets the letter instruction. Teacher recordings go in `public/examples/<letter>-<harakat>.mp3` (for example `ba-kasrah.mp3`); without a file the app uses a machine voice and says so on screen.
+- **Placement test** (10 items: 3 letters, 3 hard pairs, 3 harakat, 1 short verse). The result is a skill map and a start point, not a score. The verse item is a self-report because no judge can assess a whole verse yet. "Murajaah" is only a text recommendation until phase 3.
+- **Guest and profiles**: an adult can practise at once as "Tamu" (no form). After the first practice the home screen offers to save progress under a name (the guest rows are moved to that name). Several profiles per device, with a delete-data button. Child profiles (name, birth date, consent tick) are behind a simple arithmetic parent gate. This is a device convenience, not security: no password, localStorage only.
+- Guru/Metrics tabs show harakat and placement rows. New endpoints: `GET /api/attempts?track=adult|child&who=`, `POST /api/rename-who`.
+- Placeholders still open (spec section 10): validator teacher, cloud audio retention, price, consent text, icon. The consent line on the child profile form is a placeholder.
+- Tests: `node check.mjs` and `node e2e-adult2.cjs <empty folder>` (fake microphone and a FAKE Gemini, so wiring only, not judge accuracy).
+
 ## i18n (15 Dec 2026): Indonesian + English
 - Switch with the `ID | EN` buttons under the tabs. The choice is saved in `localStorage` (`lang`); the first visit follows the browser language (English only if the browser is English, otherwise Indonesian).
 - All text lives in `public/locales.js` (flat keys, `id` is the source and fallback). `public/i18n.js` has `t(key, vars)`; `{name}` is replaced, a var value starting with `@` is another key, and a `key_one` form is used when `n` is 1.

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { judgeWriting, LETTERS } from './public/rules.js';
 import { WORDS, wordAr } from './public/words.js';
 import { PAIRS } from './public/pairs.js';
+import { HARAKAT, VOWEL, MARK, sayWith } from './public/harakat.js';
 import { msg, isLang, DEFAULT_LANG } from './public/i18n.js';
 
 // Hints are stored as language-neutral messages {key, vars} and translated in the browser. Only the coach comment (written by Gemini) is language-specific.
@@ -34,11 +35,11 @@ const AZURE_LOCALE = process.env.AZURE_LOCALE || 'ar-SA';
 const AZURE_PASS = 85, AZURE_ALMOST = 60;
 const AZURE_ON = Boolean(AZURE_KEY && AZURE_REGION);
 const NOT_SURE_HINT = msg('judge.notsure');
-const referenceText = (target) => (target === 'alif' ? 'أَ' : LETTERS[target].ar + 'َ'); // letter + fathah
+const referenceText = (target, harakat = 'fathah') => (target === 'alif' ? { fathah: 'أَ', kasrah: 'إِ', dammah: 'أُ' }[harakat] : LETTERS[target].ar + MARK[harakat]); // letter + vowel mark (default fathah)
 
 // Azure Pronunciation Assessment (REST). Report ch. 8.1: Arabic phoneme detail may come back empty; phonemeCount in `raw` records that.
-async function judgeAzure(wavBase64, target) {
-  const header = Buffer.from(JSON.stringify({ ReferenceText: referenceText(target), GradingSystem: 'HundredMark', Granularity: 'Phoneme', Dimension: 'Comprehensive', EnableMiscue: true })).toString('base64');
+async function judgeAzure(wavBase64, target, harakat) {
+  const header = Buffer.from(JSON.stringify({ ReferenceText: referenceText(target, harakat), GradingSystem: 'HundredMark', Granularity: 'Phoneme', Dimension: 'Comprehensive', EnableMiscue: true })).toString('base64');
   const url = `https://${AZURE_REGION}.stt.speech.microsoft.com/speech/recognition/conversation/cognitiveservices/v1?language=${AZURE_LOCALE}&format=detailed`;
   const res = await fetch(url, {
     method: 'POST',
@@ -80,7 +81,8 @@ const geminiFetch = (parts) => fetch(`${GEMINI_BASE}/v1beta/models/${GEMINI_MODE
   body: JSON.stringify({ contents: [{ parts }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } }),
 });
 
-async function judgeGemini(wavBase64, target) {
+async function judgeGemini(wavBase64, target, harakat) {
+  if (harakat) return judgeGeminiVowel(wavBase64, target, harakat);
   const names = Object.values(LETTERS).map((l) => `${l.say} (${l.ar})`).join(', ');
   const prompt = `A child says one Arabic letter sound with fathah. Candidates (name, then the letter): ${names}. `
     + 'Heavy letters (sho, dho, tho, zho) sound deeper than their light twins (sa, da, ta, za). hha is a deep throat h, ha is a soft breathy h, \'a is the throat sound of ain. '
@@ -94,6 +96,23 @@ async function judgeGemini(wavBase64, target) {
   const matches = (h) => h === want || h === LETTERS[target].ar; // name or Arabic letter; never the key ('ha' is also a name)
   if (matches(r.heard) && r.confident === true) return { ...base, verdict: 'pass', hint: msg('judge.voice.pass.say', { say: want }), reasons: [] };
   if (r.heard && r.heard !== 'unclear' && !matches(r.heard) && r.confident === true) return { ...base, verdict: 'almost', hint: msg('judge.voice.almost'), reasons: [`heard ${r.heard}`] };
+  return { ...base, verdict: 'not_sure', hint: NOT_SURE_HINT, reasons: ['low confidence'] };
+}
+
+// Mode Dewasa (Harakat, placement): the letter AND the short vowel must match. Without the vowel check, "bi" asked for "ba" would be a false accept.
+async function judgeGeminiVowel(wavBase64, target, harakat) {
+  const names = Object.values(LETTERS).map((l) => `${l.say} (${l.ar})`).join(', ');
+  const prompt = `A person says one Arabic letter with a short vowel. Candidates (name given with fathah, then the letter): ${names}. Report the letter by its candidate name even if the vowel is not fathah, and report the vowel separately. `
+    + 'Heavy letters (sho, dho, tho, zho) sound deeper than their light twins (sa, da, ta, za). hha is a deep throat h, ha is a soft breathy h, \'a is the throat sound of ain. '
+    + 'Which letter is it, and which short vowel (a = fathah, i = kasrah, u = dammah)? Reply JSON only: {"heard":"<one candidate name or unclear>","vowel":"a|i|u|unclear","confident":true|false}';
+  const g = await gemini([{ text: prompt }, { inlineData: { mimeType: 'audio/wav', data: wavBase64 } }]);
+  if (g.status) return { verdict: 'not_sure', hint: msg('judge.notsure.short'), reasons: [`gemini http ${g.status}`], judge: 'gemini' };
+  const r = g.data, want = LETTERS[target].say, base = { judge: 'gemini', raw: r, tokens: g.tokens };
+  const letterOk = r.heard === want || r.heard === LETTERS[target].ar, vowelOk = r.vowel === VOWEL[harakat];
+  const sure = r.confident === true && r.heard && r.heard !== 'unclear';
+  if (sure && letterOk && vowelOk) return { ...base, verdict: 'pass', hint: msg('judge.voice.pass.say', { say: sayWith(want, harakat) }), reasons: [] };
+  const vowelWrong = !vowelOk && ['a', 'i', 'u'].includes(r.vowel); // an unclear vowel is not evidence of a wrong one
+  if (sure && (!letterOk || vowelWrong)) return { ...base, verdict: 'almost', hint: msg('judge.voice.almost'), reasons: [...(letterOk ? [] : [`heard ${r.heard}`]), ...(vowelWrong ? [`vowel ${r.vowel}`] : [])] };
   return { ...base, verdict: 'not_sure', hint: NOT_SURE_HINT, reasons: ['low confidence'] };
 }
 
@@ -118,12 +137,12 @@ function cleanTraceComment(c) { // {base, retries, reasons}, built by traceComme
   const o = c && typeof c === 'object' ? c : {};
   return { base: ['great', 'good', 'ok', 'many'].includes(o.base) ? o.base : 'ok', retries: Math.max(0, Math.round(Number(o.retries) || 0)), reasons: (Array.isArray(o.reasons) ? o.reasons : []).filter((r) => TRACE_REASONS.includes(r)) };
 }
-async function coach(kind, target, mediaPart, result, lang = DEFAULT_LANG) {
+async function coach(kind, target, mediaPart, result, lang = DEFAULT_LANG, harakat = 'fathah') {
   if (!GEMINI_KEY || process.env.COACH === 'off') return null; // COACH=off halves Gemini calls (free tier is limited per minute)
   const parts = RUBRIC[kind];
   const task = kind === 'writing'
     ? 'wrote ONE Arabic letter by hand. shape = how close the body is to the real letter; dots = correct number and position of dots (10 if the letter has no dots); neatness = steadiness and proportion.'
-    : 'said ONE Arabic letter with fathah. sound = how close it is to the target sound; clarity = clear, steady, no noise or hesitation.';
+    : `said ONE Arabic letter with ${harakat}. sound = how close it is to the target sound; clarity = clear, steady, no noise or hesitation.`;
   // Honesty rules (teacher feedback: an open-loop, wobbly fa got 8/10 "sudah bagus"):
   // 1) the automatic checker's verdict is NOT given, so the rating is independent and cannot be anchored on "pass";
   // 2) flaws are listed first, then scored; 3) the score is capped by the number of flaws (code below), the model cannot talk its way past it.
@@ -182,12 +201,12 @@ async function judgeWritingCombined(strokes, png, target) {
 
 // Runs every configured judge on the same clip and keeps each result. Combined verdict is one-sided:
 // Pass only if all judges pass; any Not sure wins over Almost. No judge configured = honest Not sure.
-async function judgeVoice(wavBase64, target) {
+async function judgeVoice(wavBase64, target, harakat) {
   const list = [AZURE_ON && ['azure', judgeAzure], GEMINI_KEY && ['gemini', judgeGemini]].filter(Boolean);
   if (!list.length) return { verdict: 'not_sure', hint: NOT_SURE_HINT, reasons: ['no voice judge configured'], judge: 'none', judges: [] };
   const judges = await Promise.all(list.map(async ([id, fn]) => {
     const t0 = Date.now();
-    try { return { id, ...(await fn(wavBase64, target)), ms: Date.now() - t0 }; }
+    try { return { id, ...(await fn(wavBase64, target, harakat)), ms: Date.now() - t0 }; }
     catch (e) { return { id, verdict: 'not_sure', hint: NOT_SURE_HINT, reasons: [`error: ${e.message}`], ms: Date.now() - t0 }; }
   }));
   const verdict = judges.every((j) => j.verdict === 'pass') ? 'pass' : judges.some((j) => j.verdict === 'not_sure') ? 'not_sure' : 'almost';
@@ -211,9 +230,10 @@ http.createServer(async (req, res) => {
     const p = url.pathname;
 
     if (req.method === 'GET' && p === '/api/attempts') {
-      if (url.searchParams.get('track') !== 'adult') return json(res, 200, load());
-      const who = url.searchParams.get('who'); // adult home: only this profile's rows, without the heavy fields, never a child's data
-      return json(res, 200, load().filter((a) => a.track === 'adult' && (!who || a.who === who)).map(({ strokes, rejected, ...r }) => r));
+      const track = url.searchParams.get('track');
+      if (track !== 'adult' && track !== 'child') return json(res, 200, load());
+      const who = url.searchParams.get('who'); // one profile's rows without the heavy fields; the adult list never contains a child's rows
+      return json(res, 200, load().filter((a) => (track === 'adult' ? a.track === 'adult' : a.track !== 'adult') && (!who || a.who === who)).map(({ strokes, rejected, ...r }) => r));
     }
     if (req.method === 'GET' && p === '/api/config') return json(res, 200, { letters: LETTERS, voiceJudges: [AZURE_ON && 'azure', GEMINI_KEY && 'gemini'].filter(Boolean), writingJudges: ['rules', GEMINI_KEY && 'gemini-image'].filter(Boolean) });
 
@@ -221,16 +241,19 @@ http.createServer(async (req, res) => {
       const b = JSON.parse(await readBody(req));
       const wordDef = b.kind === 'word' ? WORDS.find((w) => w.id === b.word) : null; // Kata mode: same rules as trace, the "letter" is a word
       if (b.kind === 'word' ? !wordDef : (!LETTERS[b.letter] || !['voice', 'writing', 'trace'].includes(b.kind))) return json(res, 400, { error: 'bad letter or kind' });
-      const adultPair = b.track === 'adult' ? PAIRS.find((x) => x.id === b.pair && x.letters.includes(b.letter)) : null; // Mode Dewasa: voice attempts on a known letter pair only
-      if (b.track === 'adult' && (b.kind !== 'voice' || !adultPair)) return json(res, 400, { error: 'bad adult attempt' });
+      // Mode Dewasa: voice attempts only. A Tahsin pair (fathah judge), a harakat item (vowel-aware judge), or a placement item (single letter, pair or harakat).
+      const adultPair = b.track === 'adult' && b.pair ? PAIRS.find((x) => x.id === b.pair && x.letters.includes(b.letter)) : null;
+      const adultHarakat = b.track === 'adult' && HARAKAT.includes(b.harakat) ? b.harakat : null;
+      const adultContext = b.track === 'adult' && b.context === 'placement' ? 'placement' : null;
+      if (b.track === 'adult' && (b.kind !== 'voice' || !LETTERS[b.letter] || (b.pair && !adultPair) || (b.harakat && !adultHarakat) || !(adultPair || adultHarakat || adultContext))) return json(res, 400, { error: 'bad adult attempt' });
       const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
       const t0 = Date.now();
       let result;
-      const row = { id, at: new Date().toISOString(), kind: b.kind, ...(adultPair && { track: 'adult', pair: adultPair.id }), letter: wordDef ? wordDef.letters.join('+') : b.letter, ...(wordDef && { word: { id: wordDef.id, ar: wordAr(LETTERS, wordDef) } }), device: String(b.device || '').slice(0, 200), who: String(b.who || '').slice(0, 40) };
+      const row = { id, at: new Date().toISOString(), kind: b.kind, ...(b.track === 'adult' && { track: 'adult' }), ...(adultPair && { pair: adultPair.id }), ...(adultHarakat && { harakat: adultHarakat }), ...(adultContext && { context: adultContext }), letter: wordDef ? wordDef.letters.join('+') : b.letter, ...(wordDef && { word: { id: wordDef.id, ar: wordAr(LETTERS, wordDef) } }), device: String(b.device || '').slice(0, 200), who: String(b.who || '').slice(0, 40) };
       if (b.kind === 'voice') {
         fs.writeFileSync(path.join(DATA, 'audio', `${id}.wav`), Buffer.from(b.wav, 'base64'));
         row.quality = b.quality;
-        result = await judgeVoice(b.wav, b.letter);
+        result = await judgeVoice(b.wav, b.letter, row.harakat);
       } else if (b.kind === 'trace' || b.kind === 'word') {
         // Trace mode is a closed task on a template: no AI call. The client sends its own deterministic 0-10 score (teachers/parents only).
         fs.writeFileSync(path.join(DATA, 'img', `${id}.png`), Buffer.from(b.png.split(',')[1], 'base64'));
@@ -252,7 +275,7 @@ http.createServer(async (req, res) => {
       json(res, 200, { id, verdict: row.verdict, hint: row.hint, reasons: row.reasons }); // child gets no score
       if (b.kind === 'trace' || b.kind === 'word') return;
       const media = b.kind === 'voice' ? { inlineData: { mimeType: 'audio/wav', data: b.wav } } : { inlineData: { mimeType: 'image/png', data: b.png.split(',')[1] } };
-      coach(b.kind, b.letter, media, result, isLang(b.lang) ? b.lang : DEFAULT_LANG).catch((e) => ({ error: e.message })).then((c) => {
+      coach(b.kind, b.letter, media, result, isLang(b.lang) ? b.lang : DEFAULT_LANG, row.harakat).catch((e) => ({ error: e.message })).then((c) => {
         if (!c) return;
         const now = load(), r = now.find((a) => a.id === id);
         if (r) { r.coach = c; save(now); } // row may have been deleted meanwhile
@@ -274,13 +297,24 @@ http.createServer(async (req, res) => {
       return json(res, 200, { ok: true, deleted: rows.length });
     }
 
+    // Adult guest becomes a named profile: move the guest's adult rows to the new name so progress and streak continue. Adult rows only.
+    if (req.method === 'POST' && p === '/api/rename-who') {
+      const b = JSON.parse(await readBody(req)), from = String(b.from || '').slice(0, 40), to = String(b.to || '').trim().slice(0, 40);
+      if (!from || !to || to === 'tamu') return json(res, 400, { error: 'bad name' });
+      const all = load();
+      let n = 0;
+      for (const a of all) if (a.track === 'adult' && a.who === from) { a.who = to; n++; }
+      save(all);
+      return json(res, 200, { ok: true, moved: n });
+    }
+
     // Judge consistency: run the configured judges again on the stored recording and keep both verdicts side by side. Spends API calls, so it is a button, not automatic.
     if (req.method === 'POST' && p === '/api/rejudge') {
       const b = JSON.parse(await readBody(req));
       const row0 = load().find((a) => a.id === b.id);
       const file = row0 && path.join(DATA, 'audio', `${row0.id}.wav`);
       if (!row0 || row0.kind !== 'voice' || !fs.existsSync(file)) return json(res, 404, { error: 'not found' });
-      const r = await judgeVoice(fs.readFileSync(file).toString('base64'), row0.letter);
+      const r = await judgeVoice(fs.readFileSync(file).toString('base64'), row0.letter, row0.harakat);
       const all = load(), row = all.find((a) => a.id === b.id); // reload: the file may have changed during the judge call
       if (!row) return json(res, 404, { error: 'not found' });
       row.rejudge = { verdict: r.verdict, at: new Date().toISOString(), judges: (r.judges || []).map((j) => ({ id: j.id, verdict: j.verdict, ms: j.ms })) };

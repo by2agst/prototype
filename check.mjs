@@ -12,7 +12,9 @@ import { tm } from './public/i18n.js';
 import { WORDS, wordAr } from './public/words.js';
 import { EXAMPLES } from './public/examples.js';
 import { PAIRS } from './public/pairs.js';
-import { streak, daysThisWeek, pairStatus, todayMission, recommendedPair, voiceStats, MISSION_TARGET } from './public/adult-logic.js';
+import { HARAKAT, sayWith, arabicWithMark, harakatItems } from './public/harakat.js';
+import { PLACEMENT_ITEMS, AREAS, areaStatus, buildMap, recommend } from './public/placement.js';
+import { streak, daysThisWeek, pairStatus, todayMission, recommendedPair, voiceStats, itemState, harakatProgress, MISSION_TARGET } from './public/adult-logic.js';
 const hint = (strokes, t) => tm(judgeWriting(strokes, t).hint, 'id');
 
 assert.equal(v([baBody, dot(200, 330)], 'ba'), 'pass');
@@ -208,3 +210,40 @@ const vs = voiceStats([
 assert.deepEqual([vs.n, vs.labelled, vs.passes, vs.falseAccept, vs.correct, vs.falseReject, vs.notSure, vs.rejudged, vs.inconsistent], [6, 5, 3, 1, 3, 1, 1, 2, 1]);
 assert.equal(vs.agree, 2, 'pass+correct and not_sure count as agreement; wrong-pass and almost-vs-correct do not');
 console.log('adult logic ok');
+
+// Mode Dewasa phase 2: harakat items, placement test, mission ignoring placement rows.
+const letterKeys = Object.keys(LETTERS);
+assert.equal(harakatItems(letterKeys).length, 84, '28 letters x 3 harakat = 84 items');
+for (const l of letterKeys) assert.match(LETTERS[l].say, /[ao]$/, `${l}: say must end in a/o so sayWith works`);
+assert.deepEqual([sayWith('ba', 'kasrah'), sayWith('sho', 'dammah'), sayWith('a', 'kasrah'), sayWith("'a", 'dammah')], ['bi', 'shu', 'i', "'u"]);
+assert.equal(arabicWithMark('ba', 'ب', 'kasrah'), 'بِ'); assert.equal(arabicWithMark('alif', 'ا', 'kasrah'), 'إِ');
+for (const h of HARAKAT) assert.ok(DICT.id[`harakat.how.${h}`] && DICT.en[`harakat.fix.${h}`], `${h}: texts missing`);
+const hrow = (letter, harakat, verdict, min) => ({ at: new Date(2026, 11, 17, 8, min).toISOString(), letter, harakat, verdict });
+assert.equal(itemState([], 'ba', 'kasrah'), 'new');
+assert.equal(itemState([hrow('ba', 'kasrah', 'almost', 1), hrow('ba', 'kasrah', 'pass', 2)], 'ba', 'kasrah'), 'pass', 'latest attempt decides');
+assert.equal(itemState([hrow('ba', 'kasrah', 'pass', 1), hrow('ba', 'kasrah', 'not_sure', 2)], 'ba', 'kasrah'), 'trying');
+assert.equal(itemState([hrow('ba', 'fathah', 'pass', 1)], 'ba', 'kasrah'), 'new', 'harakat are tracked separately');
+const hp = harakatProgress([hrow('ba', 'kasrah', 'pass', 1), hrow('ta', 'kasrah', 'almost', 2), hrow('ba', 'fathah', 'pass', 3)], letterKeys);
+assert.deepEqual([hp.kasrah.pass, hp.kasrah.tried, hp.fathah.pass, hp.dammah.tried, hp.fathah.total], [1, 2, 1, 0, 28]);
+// placement
+assert.equal(PLACEMENT_ITEMS.length, 10);
+for (const i of PLACEMENT_ITEMS) if (i.letter) assert.ok(LETTERS[i.letter], `${i.id}: unknown letter`);
+for (const i of PLACEMENT_ITEMS.filter((x) => x.pair)) assert.ok(PAIRS.find((p) => p.id === i.pair)?.letters.includes(i.letter), `${i.id}: letter must belong to its pair`);
+const allPass = Object.fromEntries(PLACEMENT_ITEMS.map((i) => [i.id, 'pass']));
+assert.deepEqual(['pass', 'pass'].map((_, n) => areaStatus(n ? ['pass', 'pass'] : ['pass', 'almost'])), ['weak', 'strong']);
+assert.equal(areaStatus(['pass', 'not_sure']), 'partial'); assert.equal(areaStatus(['not_sure', 'skipped']), 'unknown');
+assert.deepEqual(recommend(allPass), { kind: 'murajaah', reason: 'strong' });
+assert.deepEqual(recommend({ ...allPass, p5: 'almost' }), { kind: 'tahsin', pair: 'ha-hakecil', reason: 'weak' }, 'a weak hard pair comes first');
+assert.deepEqual(recommend({ ...allPass, p5: 'almost', p7: 'almost' }).kind, 'tahsin', 'pair beats harakat');
+assert.deepEqual(recommend({ ...allPass, p8: 'almost' }), { kind: 'harakat', letter: 'sin', harakat: 'dammah', reason: 'weak' });
+assert.deepEqual(recommend({ ...allPass, p2: 'almost' }), { kind: 'harakat', letter: 'jim', harakat: 'fathah', reason: 'weak' }, 'a weak plain letter is reviewed with fathah');
+assert.deepEqual(recommend({}), { kind: 'tahsin', pair: PAIRS[0].id, reason: 'nodata' }, 'no AI judge = nothing measured = honest default start');
+assert.equal(recommend({ ...Object.fromEntries(PLACEMENT_ITEMS.map((i) => [i.id, 'not_sure'])), p1: 'pass' }).reason, 'partial');
+assert.equal(buildMap({}).letters, 'unknown'); assert.equal(buildMap(allPass).pairs, 'strong'); assert.ok(AREAS.every((a) => ['letters', 'pairs', 'harakat'].includes(a)));
+// the mission must not be hijacked by placement or harakat rows, and may follow the placement start point
+const plRow = { at: new Date(2026, 11, 17, 7).toISOString(), pair: 'dad-dal', letter: 'dad', verdict: 'pass', context: 'placement' };
+assert.equal(todayMission([plRow, hrow('ba', 'kasrah', 'pass', 2)], PAIRS, NOW).pair.id, PAIRS[0].id, 'placement/harakat rows do not choose the mission pair');
+assert.equal(todayMission([], PAIRS, NOW, 'qaf-kaf').pair.id, 'qaf-kaf', 'mission follows the placement start point');
+const steadyYesterday = [1, 2, 3].map((i) => row(1, PAIRS[0].id, 'pass', { at: new Date(2026, 11, 16, 8, i).toISOString() }));
+assert.equal(todayMission(steadyYesterday, PAIRS, NOW, PAIRS[0].id).pair.id, PAIRS[1].id, 'a steady preferred pair is not forced');
+console.log('adult phase 2 logic ok');

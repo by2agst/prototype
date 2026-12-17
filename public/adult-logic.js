@@ -1,5 +1,6 @@
 // Pure logic for Mode Dewasa (no DOM, so check.mjs can test it): streak, weekly days, today's mission, pair status, voice metrics.
 // All thresholds are guesses until teacher labels exist.
+import { HARAKAT } from './harakat.js';
 export const MISSION_TARGET = 3;  // attempts on one pair per day
 export const STEADY_RUN = 3;      // a pair is "steady" after this many Pas in a row
 const pad = (n) => String(n).padStart(2, '0');
@@ -33,15 +34,18 @@ export function pairStatus(rows, pair) {
   return last.some((r) => r.verdict === 'almost') ? 'almost' : 'trying';
 }
 
-export function recommendedPair(rows, pairs) {
+export function recommendedPair(rows, pairs, preferredId) {
+  const pref = pairs.find((p) => p.id === preferredId); // the placement test's start point, unless that pair is already steady
+  if (pref && pairStatus(rows, pref) !== 'steady') return pref;
   for (const s of ['new', 'almost', 'trying']) { const p = pairs.find((x) => pairStatus(rows, x) === s); if (p) return p; }
   return pairs[0]; // everything steady: review from the start
 }
 
 /** Today's mission keeps the pair of the first attempt made today, so finishing it does not silently swap the mission. */
-export function todayMission(rows, pairs, now = new Date()) {
+export function todayMission(allRows, pairs, now = new Date(), preferredId) {
+  const rows = allRows.filter((r) => r.pair && r.context !== 'placement'); // the mission is about Tahsin pairs; a placement item must not pick it
   const today = rows.filter((r) => dayKey(new Date(r.at)) === dayKey(now)).sort(byAt);
-  const pair = (today.length && pairs.find((p) => p.id === today[0].pair)) || recommendedPair(rows, pairs);
+  const pair = (today.length && pairs.find((p) => p.id === today[0].pair)) || recommendedPair(rows, pairs, preferredId);
   const done = today.filter((r) => r.pair === pair.id).length;
   return { pair, done, target: MISSION_TARGET, complete: done >= MISSION_TARGET };
 }
@@ -65,3 +69,13 @@ export function voiceStats(list) {
     tokens: median(list.map((a) => (a.judges || []).reduce((n, j) => n + (j.tokens || 0), 0)).filter((n) => n > 0)),
   };
 }
+
+/** State of one harakat item from its latest attempt: new | pass | almost | trying (not sure / try again). */
+export function itemState(rows, letter, harakat) {
+  const last = rows.filter((r) => r.letter === letter && r.harakat === harakat).sort(byAt).at(-1);
+  return !last ? 'new' : last.verdict === 'pass' ? 'pass' : last.verdict === 'almost' ? 'almost' : 'trying';
+}
+/** Per harakat: how many of the letters are currently Pas, and how many were tried at all. */
+export const harakatProgress = (rows, letterKeys) => Object.fromEntries(HARAKAT.map((h) => [h, {
+  total: letterKeys.length, pass: letterKeys.filter((l) => itemState(rows, l, h) === 'pass').length, tried: letterKeys.filter((l) => itemState(rows, l, h) !== 'new').length,
+}]));
