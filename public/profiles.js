@@ -21,4 +21,4 @@ export function removeProfile(track, name) {
   if (currentName(track) === name) selectProfile(track, '');
 }
 /** Local keys that belong to one profile; deleting a profile's data removes them together with its server rows. */
-export const localKeys = (track, who) => (track === 'adult' ? [`adult-placement:${who}`] : [`trace-done:${who}`, `word-done:${who}`]);
+export const localKeys = (track, who) => (track === 'adult' ? [`adult-placement:${who}`, `murajaah:${who}`, `adult-reminder:${who}`] : [`trace-done:${who}`, `word-done:${who}`]);

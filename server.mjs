@@ -17,6 +17,8 @@ const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const DATA = process.env.DATA_DIR || path.join(ROOT, 'data');
 const GEMINI_BASE = process.env.GEMINI_BASE || 'https://generativelanguage.googleapis.com'; // overridable only so tests can use a mock
 const DB = path.join(DATA, 'attempts.json');
+const EVENTS = path.join(DATA, 'events.json');
+const loadEvents = () => { try { return JSON.parse(fs.readFileSync(EVENTS, 'utf8')); } catch { return []; } };
 const PORT = process.env.PORT || 5180;
 const GEMINI_KEY = process.env.GEMINI_API_KEY;
 const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash'; // gemini-2.0-flash returned 404 on this account (14 Dec 2026)
@@ -305,7 +307,29 @@ http.createServer(async (req, res) => {
       let n = 0;
       for (const a of all) if (a.track === 'adult' && a.who === from) { a.who = to; n++; }
       save(all);
+      const ev = loadEvents(); for (const e of ev) if (e.who === from) e.who = to; if (ev.length) fs.writeFileSync(EVENTS, JSON.stringify(ev));
       return json(res, 200, { ok: true, moved: n });
+    }
+
+    // Adult usage signals (spec section 7): one tiny row per screen opened. No audio, no free text; only a fixed screen name.
+    if (req.method === 'POST' && p === '/api/event') {
+      const b = JSON.parse(await readBody(req));
+      const screen = String(b.screen || '');
+      if (!/^[a-z][a-zA-Z]{1,24}$/.test(screen)) return json(res, 400, { error: 'bad screen' });
+      const rows = loadEvents();
+      rows.push({ at: new Date().toISOString(), who: String(b.who || 'tamu').slice(0, 40), sid: String(b.sid || '').slice(0, 24), screen });
+      fs.writeFileSync(EVENTS, JSON.stringify(rows.slice(-5000)));
+      return json(res, 200, { ok: true });
+    }
+    if (req.method === 'GET' && p === '/api/events') {
+      const who = url.searchParams.get('who');
+      return json(res, 200, loadEvents().filter((e) => !who || e.who === who));
+    }
+    if (req.method === 'POST' && p === '/api/delete-events') { // used when a profile's data is deleted
+      const b = JSON.parse(await readBody(req)), who = String(b.who || '');
+      if (!who) return json(res, 400, { error: 'bad name' });
+      const rows = loadEvents(); fs.writeFileSync(EVENTS, JSON.stringify(rows.filter((e) => e.who !== who)));
+      return json(res, 200, { ok: true });
     }
 
     // Judge consistency: run the configured judges again on the stored recording and keep both verdicts side by side. Spends API calls, so it is a button, not automatic.

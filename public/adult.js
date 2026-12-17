@@ -8,6 +8,11 @@ import { HARAKAT, sayWith, arabicWithMark } from './harakat.js';
 import { PLACEMENT_ITEMS, AYAT_ITEM, AYAT_SAMPLE, AREAS, buildMap, recommend } from './placement.js';
 import { GUEST_WHO, profilesOf, currentName, adultWho, addProfile, selectProfile, removeProfile, localKeys } from './profiles.js';
 import { ICON } from './traceui.js';
+import { mountExtras } from './adult-extra.js';
+import { mountFamily } from './family.js';
+import { readLog, hafalCount } from './surah.js';
+import { AYAT_TARGET } from './tolerances.js';
+import { clearClips, familyKey } from './audiostore.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -29,6 +34,9 @@ export function mountAdult(root, cfg, ctx) {
   const hName = (h) => t(`harakat.name.${h}`);
   let cleanup = () => {};
   const go = (fn, ...args) => { cleanup(); cleanup = () => {}; return fn(...args); };
+  const sid = sessionStorage.getItem('adult-sid') || (() => { const x = Math.random().toString(36).slice(2, 12); sessionStorage.setItem('adult-sid', x); return x; })();
+  const ping = (screen) => { ctx.api('/api/event', { who: who(), sid, screen }).catch(() => {}); }; // usage signal: screen name only, no content
+  const extras = mountExtras({ root, cfg, ctx, who, go: (fn, ...a) => go(fn, ...a), back: () => go(home), setCleanup: (fn) => { cleanup = fn; }, ping });
   const fetchRows = async (track = 'adult', name = who()) => { const raw = await ctx.api(`/api/attempts?track=${track}&who=${encodeURIComponent(name)}`); return Array.isArray(raw) ? raw : []; };
 
   const legacy = localStorage.getItem('adult-who'); // phase 1 kept a single name; it becomes a profile
@@ -37,13 +45,15 @@ export function mountAdult(root, cfg, ctx) {
   const recText = (rec) => (rec.kind === 'tahsin' ? t('placement.rec.tahsin', { pair: pairHtml(PAIRS.find((p) => p.id === rec.pair)) })
     : rec.kind === 'harakat' ? t('placement.rec.harakat', { item: `<span dir="rtl" class="ad-ar">${arabicWithMark(rec.letter, ar(rec.letter), rec.harakat)}</span>`, harakat: hName(rec.harakat) })
       : t('placement.rec.murajaah'));
-  const openRec = (rec) => (rec.kind === 'tahsin' ? go(practice, rec.pair) : rec.kind === 'harakat' ? go(harakatDrill, rec.letter, rec.harakat) : go(home));
+  const openRec = (rec) => (rec.kind === 'tahsin' ? go(practice, rec.pair) : rec.kind === 'harakat' ? go(harakatDrill, rec.letter, rec.harakat) : go(extras.murajaahHome));
 
   // ---------- home ----------
   async function home() {
+    ping('home');
     const rows = await fetchRows(), name = currentName('adult'), pl = getPlacement();
     const m = todayMission(rows, PAIRS, new Date(), pl?.rec?.kind === 'tahsin' ? pl.rec.pair : undefined);
-    const st = streak(rows), wk = daysThisWeek(rows), goal = Number(localStorage.getItem(GOAL_KEY)) || 3, last = lastPractice(rows.filter((r) => r.pair || r.harakat));
+    const log = readLog(who()), today = new Date().toDateString(), ayatToday = new Set(log.filter((e) => new Date(e.at).toDateString() === today).map((e) => e.key)).size;
+    const st = streak([...rows, ...log]), wk = daysThisWeek([...rows, ...log]), goal = Number(localStorage.getItem(GOAL_KEY)) || 3, last = lastPractice(rows.filter((r) => r.pair || r.harakat));
     const prog = harakatProgress(rows, letterKeys);
     const lastPair = last?.pair && PAIRS.find((p) => p.id === last.pair);
     const inviteDue = !name && rows.length >= 1 && !localStorage.getItem(INVITE_KEY);
@@ -72,6 +82,9 @@ export function mountAdult(root, cfg, ctx) {
       <div class="ad-card"><div class="ad-h">${t('adult.tahsin')} · ${t('adult.progress.title')}</div><small>${t('adult.tahsin.sub')}</small>
         <div class="ad-pairs">${PAIRS.map((p) => { const s = pairStatus(rows, p); return `<button class="ad-pair ${s}" data-pair="${p.id}">${pairHtml(p)}<small>${t(`adult.status.${s}`)}</small></button>`; }).join('')}</div>
         <small>${t('adult.progress.note')} <span class="ad-draft">${t('adult.draft')}</span></small></div>
+      <div class="ad-card"><div class="ad-h">${t('mur.title')}</div><small>${t('mur.sub')}</small>
+        <div class="ad-big">${t('mur.mission', { done: ayatToday, target: AYAT_TARGET })} <small>(${t('mur.hafal', { n: hafalCount(log) })})</small></div>
+        <div class="row" style="margin-top:6px"><button class="chip go" id="adMur">${t('mur.open')}</button><button class="chip" id="adCmp">${t('cmp.title')}</button><button class="chip" id="adRep">${t('report.title')}</button></div></div>
       <div class="ad-card"><div class="ad-h">${t('harakat.title')}</div><small>${t('harakat.sub')}</small>
         <ul class="ad-list">${HARAKAT.map((h) => `<li>${hName(h)}: ${t('harakat.progress', { pass: prog[h].pass, total: prog[h].total })}</li>`).join('')}</ul>
         <button class="chip go" id="adHarakat">${t('harakat.open')}</button></div>
@@ -85,6 +98,9 @@ export function mountAdult(root, cfg, ctx) {
     const on = (id, fn) => { const el = $(id, root); if (el) el.onclick = fn; };
     on('#adProfiles', () => go(profiles));
     on('#adHarakat', () => go(harakatHome));
+    on('#adMur', () => go(extras.murajaahHome));
+    on('#adCmp', () => go(extras.compare));
+    on('#adRep', () => go(extras.report));
     on('#adPlaceStart', () => go(placement));
     on('#adPlaceLater', () => { localStorage.setItem(PLACE_LATER, '1'); go(home); });
     on('#adRecGo', () => openRec(pl.rec));
@@ -132,7 +148,7 @@ export function mountAdult(root, cfg, ctx) {
 
     async function playExample() { // teacher recording if present, else the machine voice (never a valid makhraj reference)
       const note = $('#adNote', root);
-      if (!h) return ctx.playExample(k, note);
+      if (!h) return ctx.playExample(k, note, { noFamily: true });
       try { if ((await fetch(exUrl, { method: 'HEAD' })).ok) { note.textContent = t('example.teacher'); new Audio(exUrl).play(); return; } } catch { /* fall through to the machine voice */ }
       note.textContent = t('adult.tts.note', { file: `${k}-${h}.mp3` });
       if (!window.speechSynthesis) { note.textContent = t('example.nottts'); return; }
@@ -198,6 +214,7 @@ export function mountAdult(root, cfg, ctx) {
 
   // ---------- Tahsin Makhraj ----------
   function practice(pairId, letter) {
+    ping('tahsin');
     const pair = PAIRS.find((p) => p.id === pairId) || PAIRS[0], k = pair.letters.includes(letter) ? letter : pair.letters[0];
     const nextK = pair.letters[(pair.letters.indexOf(k) + 1) % pair.letters.length];
     drill({
@@ -212,6 +229,7 @@ export function mountAdult(root, cfg, ctx) {
 
   // ---------- Harakat ----------
   async function harakatHome(h = 'fathah') {
+    ping('harakat');
     const rows = await fetchRows(), prog = harakatProgress(rows, letterKeys);
     root.innerHTML = `<main class="tr-shell">
       <header class="tr-head"><div><h1><span>${t('harakat.title')}</span> <span class="badge red">${letterKeys.length * HARAKAT.length}</span></h1><p>${t('harakat.sub')}</p></div><button class="chip" id="adBack">${t('adult.back')}</button></header>
@@ -240,6 +258,7 @@ export function mountAdult(root, cfg, ctx) {
 
   // ---------- placement test ----------
   function placement() {
+    ping('placement');
     const P = { i: 0, results: {}, ayat: null };
     const step = () => {
       if (P.i >= PLACEMENT_ITEMS.length) return finishPlacement();
@@ -283,6 +302,7 @@ export function mountAdult(root, cfg, ctx) {
 
   // ---------- profiles ----------
   function profiles() {
+    ping('profiles');
     const newGate = () => ({ a: 6 + Math.floor(Math.random() * 4), b: 6 + Math.floor(Math.random() * 4) });
     let unlocked = false, gate = newGate(), msg = '';
     const deleteData = async (track, name) => {
@@ -290,6 +310,7 @@ export function mountAdult(root, cfg, ctx) {
       const key = track === 'adult' ? name || GUEST_WHO : name, rows = await fetchRows(track, key);
       if (rows.length) await ctx.api('/api/delete', { ids: rows.map((r) => r.id) });
       localKeys(track, key).forEach((k) => localStorage.removeItem(k));
+      await clearClips(`rec:${key}:`); if (track === 'child') await clearClips(familyKey(key, '')); else await ctx.api('/api/delete-events', { who: key }).catch(() => {});
       if (name) removeProfile(track, name);
       if (track === 'child' && ctx.state.who === name) { ctx.state.who = ''; localStorage.removeItem('who'); }
       msg = t('profile.deleted', { n: rows.length }); draw();
@@ -309,7 +330,8 @@ export function mountAdult(root, cfg, ctx) {
             <input id="adKidName" class="ad-input" placeholder="${t('profile.name.placeholder')}" style="margin-bottom:6px">
             <label><small>${t('profile.birth')}</small> <input id="adKidBirth" type="date" class="ad-input" style="width:auto"></label>
             <label style="display:block;margin:8px 0"><input type="checkbox" id="adKidConsent"> <small>${t('profile.consent')}</small></label>
-            <button class="chip go" id="adKidAdd">${t('profile.add')}</button>`
+            <button class="chip go" id="adKidAdd">${t('profile.add')}</button>
+            ${kidNow ? `<button class="chip" id="adFamily" style="margin-top:10px">${t('family.open', { name: esc(kidNow) })}</button>` : ''}`
     : `<small>${t('profile.parent.text')}</small><div class="row" style="margin-top:8px;align-items:center"><b>${gate.a} + ${gate.b} =</b><input id="adGate" class="ad-input" inputmode="numeric" style="width:90px"><button class="chip go" id="adUnlock">${t('profile.parent.open')}</button></div>`}
         </div></main>`;
       msg = '';
@@ -323,7 +345,8 @@ export function mountAdult(root, cfg, ctx) {
       };
       $('#adAdd', root).onclick = () => { if (addProfile({ name: $('#adNew', root).value, track: 'adult' })) go(home); };
       if (!unlocked) $('#adUnlock', root).onclick = () => { if (Number($('#adGate', root).value) === gate.a + gate.b) { unlocked = true; draw(); } else { gate = newGate(); msg = t('profile.parent.wrong'); draw(); } };
-      else $('#adKidAdd', root).onclick = () => {
+      else { const fb = $('#adFamily', root); if (fb) fb.onclick = () => { let fc = () => {}; mountFamily(root, cfg, ctx, ctx.state.who, () => go(profiles)).then((f) => { fc = f; }); cleanup = () => fc(); }; }
+      if (unlocked) $('#adKidAdd', root).onclick = () => {
         if (!$('#adKidConsent', root).checked) { msg = t('profile.consent.needed'); return draw(); }
         if (addProfile({ name: $('#adKidName', root).value, track: 'child', birth: $('#adKidBirth', root).value })) { ctx.state.who = currentName('child'); localStorage.setItem('who', ctx.state.who); draw(); }
       };

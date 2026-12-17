@@ -5,9 +5,10 @@ import { mountWord } from './wordui.js';
 import { mountAdult, trackSwitchHtml, bindTrackSwitch } from './adult.js';
 import { t, tm, getLang, setLang, isLang } from './i18n.js';
 import { traceCommentText } from './trace.js';
-import { voiceStats } from './adult-logic.js';
+import { voiceStats, usageSignals } from './adult-logic.js';
 import { PAIRS } from './pairs.js';
 import { HARAKAT } from './harakat.js';
+import { familyUrl } from './audiostore.js';
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 let cfg;
@@ -136,10 +137,12 @@ function qualityHint(q) {
 
 // Example sound: a real teacher/qari clip at public/examples/<letter>.mp3 wins (report ch. 10 rule 5).
 // Fallback is browser TTS, only so the flow can be tried. TTS Arabic is NOT a valid reference for makhraj.
-async function playExample(letter, note) {
+async function playExample(letter, note, opts = {}) {
   const say = (text) => { if (note) note.textContent = text; };
   const url = `/examples/${letter}.mp3`;
   if ((await track(() => fetch(url, { method: 'HEAD' }))).ok) { say(t('example.teacher')); new Audio(url).play(); return; }
+  const fam = opts.noFamily ? '' : await familyUrl(state.who, letter); // a family voice replaces the machine voice, never a teacher clip
+  if (fam) { say(t('example.family')); new Audio(fam).play(); return; }
   say(t('example.tts', { letter }));
   if (!window.speechSynthesis) { say(t('example.nottts')); return; }
   const u = new SpeechSynthesisUtterance(letter === 'alif' ? 'أَ' : cfg.letters[letter].ar + 'َ');
@@ -350,7 +353,7 @@ async function renderTeacher() {
 
 // ---------- Metrics ----------
 async function renderMetrics() {
-  const every = await api('/api/attempts');
+  const every = await api('/api/attempts'), events = await api('/api/events').catch(() => []);
   const all = every.filter((a) => a.track !== 'adult'); // the child track keeps its own numbers
   const rows = (list) => {
     const lab = list.filter((a) => a.label);
@@ -381,7 +384,17 @@ async function renderMetrics() {
         return `<tr><td>${t(`label.${k}`)}</td><td>${sc.length}</td><td>${sc.length ? (sc.reduce((x, y) => x + y, 0) / sc.length).toFixed(1) : '-'}</td></tr>`;
       }).join('')}</table></div>
     ${adultMetrics(every.filter((a) => a.track === 'adult' && a.kind === 'voice'))}
+    ${usageCard(events, every.filter((a) => a.track === 'adult'))}
     <div class="card"><a href="/api/attempts" target="_blank">${t('metrics.download')}</a></div>`;
+}
+
+// Adult usage signals (spec section 7): the data that answers "do adults need and want to learn this?". Screen events + attempts; murajaah self-ratings stay on the device.
+function usageCard(events, rows) {
+  const u = usageSignals(events, rows);
+  return `<div class="card"><b>${t('usage.title')}</b>${events.length || rows.length ? `<table>
+    <tr><td>${t('usage.sessions')}</td><td>${u.sessions}</td></tr><tr><td>${t('usage.days')}</td><td>${u.activeDays}</td></tr><tr><td>${t('usage.perday')}</td><td>${u.perDay.toFixed(1)}</td></tr>
+    <tr><td>${t('usage.mission')}</td><td>${u.missionDays}</td></tr><tr><td>${t('usage.longest')}</td><td>${u.longestStreak}</td></tr>
+    <tr><th colspan="2">${t('usage.stops')}</th></tr>${Object.entries(u.stops).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<tr><td>${k}</td><td>${n}</td></tr>`).join('')}</table>` : `<br><small>${t('usage.none')}</small>`}</div>`;
 }
 
 // Adult track: one row per letter pair, then per letter. Numbers mean nothing until a teacher has labelled attempts (Teacher tab).

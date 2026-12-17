@@ -1,8 +1,8 @@
 // Pure logic for Mode Dewasa (no DOM, so check.mjs can test it): streak, weekly days, today's mission, pair status, voice metrics.
 // All thresholds are guesses until teacher labels exist.
 import { HARAKAT } from './harakat.js';
-export const MISSION_TARGET = 3;  // attempts on one pair per day
-export const STEADY_RUN = 3;      // a pair is "steady" after this many Pas in a row
+import { MISSION_TARGET, STEADY_RUN } from './tolerances.js'; // all guessed thresholds live in tolerances.js
+export { MISSION_TARGET, STEADY_RUN };
 const pad = (n) => String(n).padStart(2, '0');
 export const dayKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; // local calendar day
 const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
@@ -79,3 +79,26 @@ export function itemState(rows, letter, harakat) {
 export const harakatProgress = (rows, letterKeys) => Object.fromEntries(HARAKAT.map((h) => [h, {
   total: letterKeys.length, pass: letterKeys.filter((l) => itemState(rows, l, h) === 'pass').length, tried: letterKeys.filter((l) => itemState(rows, l, h) !== 'new').length,
 }]));
+
+// ---------- usage signals (spec section 7): do adults need and want to learn? Computed from attempts + screen events + murajaah log. ----------
+/** rows: anything with `at`. Longest run of consecutive practice days. */
+export function longestStreak(rows) {
+  const ds = [...days(rows)].sort(); let best = 0, run = 0, prev = null;
+  for (const d of ds) { const [y, m, dd] = d.split('-').map(Number), cur = new Date(y, m - 1, dd); run = prev && Math.round((cur - prev) / 864e5) === 1 ? run + 1 : 1; best = Math.max(best, run); prev = cur; }
+  return best;
+}
+/** Days on which one pair reached the mission target (adult attempts only, placement excluded). */
+export function missionDays(rows, target = MISSION_TARGET) {
+  const per = {};
+  for (const r of rows) if (r.pair && r.context !== 'placement') { const k = `${dayKey(new Date(r.at))}|${r.pair}`; per[k] = (per[k] || 0) + 1; }
+  return new Set(Object.entries(per).filter(([, n]) => n >= target).map(([k]) => k.split('|')[0])).size;
+}
+/** events: [{at, who, sid, screen}]. Sessions per day, and where each session ended (its last screen). */
+export function usageSignals(events, rows = []) {
+  const bySid = {};
+  for (const e of events.slice().sort(byAt)) (bySid[e.sid || e.at] ||= []).push(e);
+  const perDay = {}, stops = {};
+  for (const list of Object.values(bySid)) { const d = dayKey(new Date(list[0].at)); perDay[d] = (perDay[d] || 0) + 1; const s = list.at(-1).screen; stops[s] = (stops[s] || 0) + 1; }
+  const sessions = Object.keys(bySid).length, activeDays = Object.keys(perDay).length;
+  return { sessions, activeDays, perDay: activeDays ? sessions / activeDays : 0, missionDays: missionDays(rows), longestStreak: longestStreak(rows), stops };
+}

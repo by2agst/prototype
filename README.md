@@ -170,6 +170,18 @@ Built from `doc/2026-12-14/new feature.md`, phase 1 only. Phases 2-4 (harakat 84
 - Placeholders still open (spec section 10): validator teacher, cloud audio retention, price, consent text, icon. The consent line on the child profile form is a placeholder.
 - Tests: `node check.mjs` and `node e2e-adult2.cjs <empty folder>` (fake microphone and a FAKE Gemini, so wiring only, not judge accuracy).
 
+## Mode Dewasa, phase 3 and 4 (17 Dec 2026)
+
+- **Murajaah Juz Amma**: Al-Fatihah, Al-Ikhlas, Al-Falaq, An-Nas, Al-Kautsar, Al-Asr (28 verses). Listen, record, then rate yourself (Lancar / Terbata-bata / Belum bisa). Hide levels: full text, first word only, no text, plus a peek button (a peeked verse is stored at level 0). A surah counts as memorised only when every verse's latest rating is Lancar with the text hidden. **This is a self-rating, not an AI judgement**: no judge here can assess a whole verse. **The Arabic text, transliteration and translations were typed from memory and are NOT checked against a mushaf or by a teacher.** Have a teacher verify `public/surah.js` before anyone relies on it.
+- **Record & Compare**: record a letter or verse, see the waveform, play the example and your recording back to back, delete it. Stored in the browser (IndexedDB) per profile, never uploaded, no API key. The example waveform only exists when a teacher mp3 is present; a machine voice has none.
+- **Mission and streak**: the home screen has a verse target (3 verses a day) next to the pair mission; murajaah days count for the streak. The reminder time is saved on the device and the reminder text is copyable; automatic WhatsApp/push sending is not built.
+- **Weekly report**: sessions, estimated minutes (sessions are attempts closer than 30 min; this is an estimate), steady Pas items, items still Almost, streak, memorised surahs. WhatsApp share (wa.me link with the text) and a copy button. Stage certificates (PNG from a canvas) unlock when a stage's whole material is currently good (Tahsin: 8 steady pairs, Harakat: 84 Pas, Murajaah: 6 memorised). The limits are guesses and the certificate says "prototype draft".
+- **Family voice** (child track): in Profiles, behind the parent gate, record the 28 letters and one short phrase for a child profile. The child then hears it as the example sound (teacher mp3 first, family voice instead of the machine voice). Stored only on the device.
+- **Usage signals** (Metrics tab): sessions, active days, sessions per active day, days a mission was completed, longest streak, stop points (last screen of each session). Each screen open sends only a fixed screen name to `POST /api/event` (stored in `data/events.json`). Deleting a profile's data also removes its events, log, recordings and family voice.
+- All adult-side thresholds live in `public/tolerances.js`. Still outside it: the judge rules in `server.mjs` and the recording-quality limits in `app.js`.
+- Tests: `node check.mjs`, `node e2e-adult3.cjs <empty folder>` (fake microphone, no judge needed).
+- Not built: automatic reminder sending, real payments or packages (spec section 10 decisions stay open), teacher voice recordings for harakat/verses, usage signals beyond the screen names above.
+
 ## i18n (15 Dec 2026): Indonesian + English
 - Switch with the `ID | EN` buttons under the tabs. The choice is saved in `localStorage` (`lang`); the first visit follows the browser language (English only if the browser is English, otherwise Indonesian).
 - All text lives in `public/locales.js` (flat keys, `id` is the source and fallback). `public/i18n.js` has `t(key, vars)`; `{name}` is replaced, a var value starting with `@` is another key, and a `key_one` form is used when `n` is 1.
