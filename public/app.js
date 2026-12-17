@@ -2,12 +2,15 @@
 import { EXAMPLES, exampleSvg } from './examples.js';
 import { mountTrace, ICON, headerHtml, letterCardHtml, pickerHtml } from './traceui.js';
 import { mountWord } from './wordui.js';
+import { mountAdult, trackSwitchHtml, bindTrackSwitch } from './adult.js';
 import { t, tm, getLang, setLang, isLang } from './i18n.js';
 import { traceCommentText } from './trace.js';
+import { voiceStats } from './adult-logic.js';
+import { PAIRS } from './pairs.js';
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 let cfg;
-const state = { tab: 'child', mode: 'trace', letter: 'ba', who: localStorage.getItem('who') || '' };
+const state = { tab: 'child', mode: 'trace', letter: 'ba', who: localStorage.getItem('who') || '', track: localStorage.getItem('track') === 'adult' ? 'adult' : 'child' };
 
 // Loading feedback for every click that waits on the network: the clicked button gets a spinner and is locked, plus a thin bar at the top of the page.
 let lastBtn = null, lastBtnAt = 0, pending = 0;
@@ -45,13 +48,22 @@ async function render() {
   cfg ||= await api('/api/config');
   applyStaticText();
   document.body.classList.remove('tr-page');
+  if (state.tab !== 'child') $('#trackSlot').innerHTML = ''; // the track switch belongs to the practice tab only
   if (state.tab === 'child') return renderChild();
   if (state.tab === 'teacher') return renderTeacher();
   return renderMetrics();
 }
 
 // ---------- Child ----------
+function showTrackSwitch(track) { const slot = $('#trackSlot'); slot.innerHTML = trackSwitchHtml(track); bindTrackSwitch(slot, pickTrack); } // sits in the same row as the language switch
+function pickTrack(k) { state.track = k; localStorage.setItem('track', k); renderChild(); }
 function renderChild() {
+  if (state.track === 'adult') { // Mode Dewasa lives in adult.js; the child path below is unchanged
+    document.body.classList.add('tr-page');
+    showTrackSwitch('adult');
+    app.innerHTML = '<div id="adult"></div>';
+    return mountAdult($('#adult'), cfg, { api, playExample, toWav16k, pickMime, qualityHint });
+  }
   const L = cfg.letters[state.letter];
   const trace = state.mode === 'trace' || state.mode === 'word'; // both render into #trace
   document.body.classList.add('tr-page');
@@ -67,6 +79,7 @@ function renderChild() {
     </div>`;
   const note = `<div class="warn" style="margin-top:12px">${t('note.prototype')} <br>${t('note.judges', { writing: `<b>${cfg.writingJudges.join(' + ')}</b>`, voice: `<b>${cfg.voiceJudges.join(' + ') || 'none'}</b>` })}${cfg.voiceJudges.length ? '' : t('note.novoice')}.
       ${cfg.writingJudges.includes('gemini-image') ? '' : `<br><b style="color:var(--red)">${t('note.aioff')}</b>`}</div>`;
+  showTrackSwitch('child');
   app.innerHTML = testerCard + (trace ? '<div id="trace"></div>' : `<main class="tr-shell">
       ${headerHtml(t(`hdr.sub.${state.mode}`), t(`mode.${state.mode}`))}
       <div id="body" style="width:100%;display:flex;flex-direction:column;align-items:center"></div>
@@ -284,13 +297,14 @@ async function renderTeacher() {
     </div>` +
     all.map((a) => `<div class="card" data-id="${a.id}">
       <input type="checkbox" data-sel style="width:20px;height:20px;vertical-align:middle">
-      <b>${a.word ? `${a.word.ar} ${a.word.id}` : `${cfg.letters[a.letter].ar} ${a.letter}`}</b> <small>${t(`teacher.kind.${a.kind}`)} · ${a.who || '-'} · ${dateText(a.at)}</small>
+      <b>${a.word ? `${a.word.ar} ${a.word.id}` : `${cfg.letters[a.letter].ar} ${a.letter}`}</b> <small>${t(`teacher.kind.${a.kind}`)}${a.track === 'adult' ? ` · ${t('teacher.track.adult')} ${a.pair}` : ''} · ${a.who || '-'} · ${dateText(a.at)}</small>
       ${a.kind === 'voice' ? `<audio controls src="/data/audio/${a.id}.wav"></audio>` : `<img class="att" src="/data/img/${a.id}.png">`}
       <div class="row" style="margin-top:8px">
         ${['correct', 'almost', 'wrong'].map((k) => `<button class="pill ${a.label === k ? 'on' : ''}" data-label="${k}">${t(`label.${k}`)}</button>`).join('')}
         <button class="pill" data-del style="color:var(--red);border-color:var(--red)">${t('teacher.delete')}</button>
+        ${a.track === 'adult' && a.kind === 'voice' ? `<button class="pill" data-rejudge>${t('teacher.rejudge')}</button>` : ''}
       </div>
-      <div class="muted" data-aibox>${coachBlock(a)}${t('teacher.ai')}: <b>${a.verdict}</b> · ${a.judge}<br>${t('teacher.childmsg', { m: tm(a.hint) })}<br>${t('teacher.reasons', { r: a.reasons?.join(', ') || '-' })}
+      <div class="muted" data-aibox>${coachBlock(a)}${t('teacher.ai')}: <b>${a.verdict}</b> · ${a.judge}<br>${t('teacher.childmsg', { m: tm(a.hint) })}<br>${t('teacher.reasons', { r: a.reasons?.join(', ') || '-' })}${a.rejudge ? `<br>${t('teacher.rejudge.result', { v: a.rejudge.verdict, same: `@teacher.rejudge.${a.rejudge.verdict === a.verdict ? 'same' : 'diff'}` })}` : ''}
         ${(a.judges || []).map((j) => `<br>${j.id}: <b>${j.verdict}</b> (${j.ms} ms${j.tokens ? `, ${t('teacher.tokens', { n: j.tokens })}` : ''})${j.raw?.heard ? ` · ${t('teacher.heard', { h: j.raw.heard })}` : ''}`).join('')}</div>
     </div>`).join('');
   const boxes = () => [...app.querySelectorAll('[data-sel]')];
@@ -321,6 +335,11 @@ async function renderTeacher() {
       card.remove();
       return;
     }
+    if (e.target.dataset.rejudge !== undefined) {
+      const r = await api('/api/rejudge', { id: card.dataset.id });
+      if (r.error) return alert(r.error);
+      return renderTeacher();
+    }
     if (e.target.dataset.label) {
       await api('/api/label', { id: card.dataset.id, label: e.target.dataset.label });
       card.querySelectorAll('[data-label]').forEach((b) => b.classList.toggle('on', b === e.target));
@@ -330,7 +349,8 @@ async function renderTeacher() {
 
 // ---------- Metrics ----------
 async function renderMetrics() {
-  const all = await api('/api/attempts');
+  const every = await api('/api/attempts');
+  const all = every.filter((a) => a.track !== 'adult'); // the child track keeps its own numbers
   const rows = (list) => {
     const lab = list.filter((a) => a.label);
     const passes = lab.filter((a) => a.verdict === 'pass');
@@ -359,7 +379,21 @@ async function renderMetrics() {
         const sc = all.filter((a) => a.label === k && a.coach?.score != null).map((a) => a.coach.score);
         return `<tr><td>${t(`label.${k}`)}</td><td>${sc.length}</td><td>${sc.length ? (sc.reduce((x, y) => x + y, 0) / sc.length).toFixed(1) : '-'}</td></tr>`;
       }).join('')}</table></div>
+    ${adultMetrics(every.filter((a) => a.track === 'adult' && a.kind === 'voice'))}
     <div class="card"><a href="/api/attempts" target="_blank">${t('metrics.download')}</a></div>`;
+}
+
+// Adult track: one row per letter pair, then per letter. Numbers mean nothing until a teacher has labelled attempts (Teacher tab).
+function adultMetrics(list) {
+  const pct = (n, d) => (d ? `${Math.round((100 * n) / d)}%` : '-');
+  const row = (name, l, sub) => {
+    const s = voiceStats(l);
+    return `<tr${sub ? ' style="color:#78716c"' : ''}><td>${sub ? '&nbsp;&nbsp;' : ''}${name}</td><td>${s.n}</td><td>${s.labelled}</td><td>${s.falseAccept}/${s.passes} (${pct(s.falseAccept, s.passes)})</td><td>${s.falseReject}/${s.correct} (${pct(s.falseReject, s.correct)})</td><td>${pct(s.notSure, s.n)}</td><td>${pct(s.agree, s.labelled)}</td><td>${s.rejudged ? `${s.inconsistent}/${s.rejudged}` : '-'}</td><td>${s.ms ?? '-'}</td><td>${s.tokens ?? '-'}</td></tr>`;
+  };
+  const body = list.length ? PAIRS.map((p) => row(p.letters.map((k) => cfg.letters[k].ar).join(' / '), list.filter((a) => a.pair === p.id), false)
+    + p.letters.map((k) => row(k, list.filter((a) => a.pair === p.id && a.letter === k), true)).join('')).join('') : '';
+  return `<div class="card"><b>${t('metrics.adult.title')}</b><br><small>${t('metrics.adult.help')}</small>
+    ${list.length ? `<table><tr><th></th><th>${t('metrics.col.total')}</th><th>${t('metrics.col.reviewed')}</th><th>False accept</th><th>${t('metrics.col.fr')}</th><th>Not sure</th><th>Agree</th><th>${t('metrics.col.recheck')}</th><th>ms</th><th>${t('metrics.col.tokens')}</th></tr>${body}</table><small>${t('metrics.adult.cost')}</small>` : `<br><small>${t('metrics.adult.empty')}</small>`}</div>`;
 }
 
 render();

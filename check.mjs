@@ -11,6 +11,8 @@ const v = (strokes, t) => judgeWriting(strokes, t).verdict;
 import { tm } from './public/i18n.js';
 import { WORDS, wordAr } from './public/words.js';
 import { EXAMPLES } from './public/examples.js';
+import { PAIRS } from './public/pairs.js';
+import { streak, daysThisWeek, pairStatus, todayMission, recommendedPair, voiceStats, MISSION_TARGET } from './public/adult-logic.js';
 const hint = (strokes, t) => tm(judgeWriting(strokes, t).hint, 'id');
 
 assert.equal(v([baBody, dot(200, 330)], 'ba'), 'pass');
@@ -169,3 +171,40 @@ for (const w of WORDS) {
 }
 assert.equal(wordAr(LETTERS, WORDS.find((w) => w.id === 'dar')), 'دار');
 console.log('words ok:', WORDS.map((w) => wordAr(LETTERS, w)).join(' '));
+
+// Mode Dewasa phase 1: pair data, streak, mission, pair status, voice metrics.
+assert.equal(PAIRS.length, 8, '8 hard-pair groups');
+for (const p of PAIRS) {
+  assert.ok(p.letters.length >= 2 && p.letters.every((k) => LETTERS[k]), `${p.id}: letters must exist`);
+  assert.ok(DICT.id[`pair.${p.id}.how`] && DICT.en[`pair.${p.id}.how`], `${p.id}: explanation missing`);
+  for (const k of p.letters) assert.ok(DICT.id[`fix.${k}`] && DICT.en[`fix.${k}`], `${k}: correction missing`);
+}
+const NOW = new Date(2026, 11, 17, 15, 0), at = (daysAgo, h = 10) => new Date(2026, 11, 17 - daysAgo, h).toISOString();
+const row = (daysAgo, pair, verdict, extra = {}) => ({ at: at(daysAgo), pair, letter: PAIRS.find((p) => p.id === pair).letters[0], verdict, ...extra });
+assert.equal(streak([], NOW), 0);
+assert.equal(streak([row(0, 'qaf-kaf', 'pass'), row(1, 'qaf-kaf', 'pass'), row(2, 'qaf-kaf', 'pass')], NOW), 3);
+assert.equal(streak([row(1, 'qaf-kaf', 'pass'), row(2, 'qaf-kaf', 'pass')], NOW), 2, 'no practice yet today does not break the streak');
+assert.equal(streak([row(2, 'qaf-kaf', 'pass'), row(3, 'qaf-kaf', 'pass')], NOW), 0, 'a missed day breaks it');
+assert.equal(streak([row(0, 'qaf-kaf', 'pass'), row(0, 'qaf-kaf', 'almost'), row(2, 'qaf-kaf', 'pass')], NOW), 1, 'two attempts on a day count once; gap breaks');
+assert.equal(daysThisWeek([row(0, 'qaf-kaf', 'pass'), row(1, 'qaf-kaf', 'pass'), row(5, 'qaf-kaf', 'pass')], NOW), 2, 'Thursday: Wed + Thu count, last Saturday does not'); // 17 Dec 2026 is a Thursday
+assert.equal(pairStatus([], PAIRS[0]), 'new');
+const ps = (...v) => v.map((x, i) => row(0, PAIRS[0].id, x, { at: new Date(2026, 11, 17, 8, i).toISOString() }));
+assert.equal(pairStatus(ps('pass', 'pass', 'pass'), PAIRS[0]), 'steady');
+assert.equal(pairStatus(ps('pass', 'pass'), PAIRS[0]), 'trying', 'two Pas are not yet steady');
+assert.equal(pairStatus(ps('almost', 'pass', 'pass'), PAIRS[0]), 'almost');
+assert.equal(pairStatus(ps('almost', 'pass', 'pass', 'pass'), PAIRS[0]), 'steady', 'only the last three count');
+assert.equal(pairStatus(ps('not_sure', 'not_sure', 'pass'), PAIRS[0]), 'trying');
+assert.equal(recommendedPair([], PAIRS).id, PAIRS[0].id);
+assert.equal(recommendedPair(ps('pass', 'pass', 'pass'), PAIRS).id, PAIRS[1].id, 'a steady pair is skipped for a new one');
+let m = todayMission([], PAIRS, NOW);
+assert.deepEqual([m.pair.id, m.done, m.target, m.complete], [PAIRS[0].id, 0, MISSION_TARGET, false]);
+const todays = [1, 2, 3].map((i) => row(0, 'dad-dal', 'almost', { at: new Date(2026, 11, 17, 9, i).toISOString() }));
+m = todayMission(todays, PAIRS, NOW);
+assert.deepEqual([m.pair.id, m.done, m.complete], ['dad-dal', 3, true], 'mission follows the first pair practised today and does not swap when done');
+const vs = voiceStats([
+  { verdict: 'pass', label: 'wrong', ms: 10 }, { verdict: 'pass', label: 'correct', ms: 30 }, { verdict: 'almost', label: 'correct', ms: 20 },
+  { verdict: 'not_sure', label: 'correct', ms: 40 }, { verdict: 'almost', label: null, rejudge: { verdict: 'pass' } }, { verdict: 'pass', label: 'almost', rejudge: { verdict: 'pass' } },
+]);
+assert.deepEqual([vs.n, vs.labelled, vs.passes, vs.falseAccept, vs.correct, vs.falseReject, vs.notSure, vs.rejudged, vs.inconsistent], [6, 5, 3, 1, 3, 1, 1, 2, 1]);
+assert.equal(vs.agree, 2, 'pass+correct and not_sure count as agreement; wrong-pass and almost-vs-correct do not');
+console.log('adult logic ok');

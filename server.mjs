@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { judgeWriting, LETTERS } from './public/rules.js';
 import { WORDS, wordAr } from './public/words.js';
+import { PAIRS } from './public/pairs.js';
 import { msg, isLang, DEFAULT_LANG } from './public/i18n.js';
 
 // Hints are stored as language-neutral messages {key, vars} and translated in the browser. Only the coach comment (written by Gemini) is language-specific.
@@ -209,17 +210,23 @@ http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x');
     const p = url.pathname;
 
-    if (req.method === 'GET' && p === '/api/attempts') return json(res, 200, load());
+    if (req.method === 'GET' && p === '/api/attempts') {
+      if (url.searchParams.get('track') !== 'adult') return json(res, 200, load());
+      const who = url.searchParams.get('who'); // adult home: only this profile's rows, without the heavy fields, never a child's data
+      return json(res, 200, load().filter((a) => a.track === 'adult' && (!who || a.who === who)).map(({ strokes, rejected, ...r }) => r));
+    }
     if (req.method === 'GET' && p === '/api/config') return json(res, 200, { letters: LETTERS, voiceJudges: [AZURE_ON && 'azure', GEMINI_KEY && 'gemini'].filter(Boolean), writingJudges: ['rules', GEMINI_KEY && 'gemini-image'].filter(Boolean) });
 
     if (req.method === 'POST' && p === '/api/attempt') {
       const b = JSON.parse(await readBody(req));
       const wordDef = b.kind === 'word' ? WORDS.find((w) => w.id === b.word) : null; // Kata mode: same rules as trace, the "letter" is a word
       if (b.kind === 'word' ? !wordDef : (!LETTERS[b.letter] || !['voice', 'writing', 'trace'].includes(b.kind))) return json(res, 400, { error: 'bad letter or kind' });
+      const adultPair = b.track === 'adult' ? PAIRS.find((x) => x.id === b.pair && x.letters.includes(b.letter)) : null; // Mode Dewasa: voice attempts on a known letter pair only
+      if (b.track === 'adult' && (b.kind !== 'voice' || !adultPair)) return json(res, 400, { error: 'bad adult attempt' });
       const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
       const t0 = Date.now();
       let result;
-      const row = { id, at: new Date().toISOString(), kind: b.kind, letter: wordDef ? wordDef.letters.join('+') : b.letter, ...(wordDef && { word: { id: wordDef.id, ar: wordAr(LETTERS, wordDef) } }), device: String(b.device || '').slice(0, 200), who: String(b.who || '').slice(0, 40) };
+      const row = { id, at: new Date().toISOString(), kind: b.kind, ...(adultPair && { track: 'adult', pair: adultPair.id }), letter: wordDef ? wordDef.letters.join('+') : b.letter, ...(wordDef && { word: { id: wordDef.id, ar: wordAr(LETTERS, wordDef) } }), device: String(b.device || '').slice(0, 200), who: String(b.who || '').slice(0, 40) };
       if (b.kind === 'voice') {
         fs.writeFileSync(path.join(DATA, 'audio', `${id}.wav`), Buffer.from(b.wav, 'base64'));
         row.quality = b.quality;
@@ -265,6 +272,20 @@ http.createServer(async (req, res) => {
       }
       save(all.filter((a) => !want.has(a.id)));
       return json(res, 200, { ok: true, deleted: rows.length });
+    }
+
+    // Judge consistency: run the configured judges again on the stored recording and keep both verdicts side by side. Spends API calls, so it is a button, not automatic.
+    if (req.method === 'POST' && p === '/api/rejudge') {
+      const b = JSON.parse(await readBody(req));
+      const row0 = load().find((a) => a.id === b.id);
+      const file = row0 && path.join(DATA, 'audio', `${row0.id}.wav`);
+      if (!row0 || row0.kind !== 'voice' || !fs.existsSync(file)) return json(res, 404, { error: 'not found' });
+      const r = await judgeVoice(fs.readFileSync(file).toString('base64'), row0.letter);
+      const all = load(), row = all.find((a) => a.id === b.id); // reload: the file may have changed during the judge call
+      if (!row) return json(res, 404, { error: 'not found' });
+      row.rejudge = { verdict: r.verdict, at: new Date().toISOString(), judges: (r.judges || []).map((j) => ({ id: j.id, verdict: j.verdict, ms: j.ms })) };
+      save(all);
+      return json(res, 200, { ok: true, verdict: r.verdict, same: r.verdict === row.verdict });
     }
 
     if (req.method === 'POST' && p === '/api/label') {
